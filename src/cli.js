@@ -58,7 +58,14 @@ try {
       throw new Error('Özel DNS ile DNS modu aynı anda seçilemez.');
     }
 
-    const indicator = values.json ? undefined : startSearchIndicator();
+    const interactive = isInteractive(process.stdout);
+    const warnings = [];
+    const reportWarning = (message) => {
+      if (interactive) warnings.push(message);
+      else console.error(message);
+    };
+    const indicator = values.json ? undefined : startSearchIndicator(() => printWarnings(warnings));
+    let printedResult = false;
     let scan;
     try {
       scan = await find({
@@ -69,8 +76,15 @@ try {
         domains: values.domain,
         keepSearching: !scanMode,
         onResult: scanMode || values.json ? undefined : (result) => {
+          if (!result.url) return;
+
           indicator?.clear();
+          if (interactive && !printedResult) console.log();
           printCurrentSite(result, site === 'all');
+          printedResult = true;
+          if (result.status === 'browser-check') {
+            reportWarning(result.site + ' bağlantısı tarayıcı doğrulaması gerektiriyor.');
+          }
         },
       });
     } finally {
@@ -78,7 +92,7 @@ try {
     }
 
     if (!values.json && preferKablonet && scan.fallbackReason) {
-      console.error('Kablonet DNS yanıt vermedi. Sistem DNS’i kullanıldı.');
+      reportWarning('Kablonet DNS yanıt vermedi. Sistem DNS’i kullanıldı.');
     }
 
     if (values.json) {
@@ -94,27 +108,51 @@ try {
       if (errors) console.error(errors + ' adayda DNS sorgu hatası var. Ayrıntılar için --json kullanın.');
     }
 
+    printWarnings(warnings);
+
     const failed = scanMode
       ? scan.results.every(({ status }) => status === 'error')
       : scan.results.some(({ url }) => !url);
     if (failed) process.exitCode = 1;
   }
 } catch (error) {
-  console.error(error.message);
+  const prefix = isInteractive(process.stderr) ? style('Hata:', '1;31', process.stderr) + ' ' : '';
+  console.error(prefix + error.message);
   process.exitCode = 1;
 }
 
-function printCurrentSite(result, includeSite) {
-  if (!result.url) return;
-  const prefix = includeSite ? result.site.padEnd(SITE_NAME_WIDTH) + '  ' : '';
-  console.log(prefix + terminalLink(result.url));
-  if (result.status === 'browser-check') {
-    console.error(result.site + ' bağlantısı tarayıcı doğrulaması gerektiriyor.');
+function printCurrentSite({ site, url }, includeSite) {
+  const link = terminalLink(url);
+  if (!isInteractive(process.stdout)) {
+    console.log(includeSite ? site.padEnd(SITE_NAME_WIDTH) + '  ' + link : link);
+    return;
   }
+
+  const name = style(site, '1;36', process.stdout);
+  const padding = ' '.repeat(Math.max(0, SITE_NAME_WIDTH - site.length) + 2);
+  console.log('- ' + name + padding + link);
+}
+
+function printWarnings(warnings) {
+  if (!warnings.length) return;
+
+  console.error();
+  const label = style('Uyarı:', '1;33', process.stderr);
+  for (const warning of warnings) console.error(label + ' ' + warning);
+}
+
+function isInteractive(stream) {
+  return stream.isTTY && process.env.TERM !== 'dumb';
+}
+
+function style(text, sgr, stream) {
+  return isInteractive(stream) && !process.env.NO_COLOR
+    ? '\x1b[' + sgr + 'm' + text + '\x1b[0m'
+    : text;
 }
 
 function terminalLink(url) {
-  if (!process.stdout.isTTY || process.env.TERM === 'dumb') return url;
+  if (!isInteractive(process.stdout)) return url;
   const label = '\x1b[4m' + url + '\x1b[24m';
   if (process.env.TERM_PROGRAM === 'Apple_Terminal') return label;
 
@@ -123,9 +161,8 @@ function terminalLink(url) {
   return start + url + end + label + start + end;
 }
 
-
-function startSearchIndicator() {
-  if (!process.stdout.isTTY || !process.stderr.isTTY || process.env.TERM === 'dumb') return;
+function startSearchIndicator(onInterrupt) {
+  if (!isInteractive(process.stdout) || !isInteractive(process.stderr)) return;
 
   const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
   const muted = process.env.NO_COLOR ? '' : '\x1b[90m';
@@ -153,6 +190,7 @@ function startSearchIndicator() {
 
   function interrupt() {
     stop();
+    onInterrupt();
     process.exit(130);
   }
 

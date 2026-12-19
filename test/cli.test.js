@@ -37,6 +37,9 @@ const networkFixture = Buffer.from(`
     if (Object.hasOwn(redirects, url.hostname)) {
       return new Response(null, { status: 302, headers: { location: redirects[url.hostname] } });
     }
+    if (process.env.DNSFIND_TEST_CHALLENGE && url.hostname === 'dizipal1607.com') {
+      return new Response(null, { status: 403, headers: { 'cf-mitigated': 'challenge' } });
+    }
     return new Response(
       url.hostname.startsWith('dizipal') ? '<title>Dizipal</title>' : '<title>Miki TV</title>',
       { headers: { 'content-type': 'text/html' } },
@@ -49,7 +52,7 @@ const networkFixture = Buffer.from(`
   }
 `).toString('base64');
 
-function runWithFixture(args, env = {}) {
+function runWithFixture(args, env = {}, exitCode = 0) {
   const result = spawnSync(
     process.execPath,
     ['--import', 'data:text/javascript;base64,' + networkFixture,
@@ -60,7 +63,7 @@ function runWithFixture(args, env = {}) {
       timeout: 5000,
     },
   );
-  assert.equal(result.status, 0, result.stderr || result.error?.message);
+  assert.equal(result.status, exitCode, result.stderr || result.error?.message);
   return result;
 }
 
@@ -75,11 +78,13 @@ test('aligns links and preserves plain output when piped', () => {
 
 test('underlines Apple Terminal URLs and emits OSC 8 links for compatible terminals', () => {
   const args = ['mikispor', '--dns', 'system'];
-  const apple = runWithFixture(args, { DNSFIND_TEST_TTY: '1', TERM_PROGRAM: 'Apple_Terminal' });
-  assert.equal(apple.stdout, '\x1b[4mhttps://mikispor16.com/\x1b[24m\n');
+  const apple = runWithFixture(args, {
+    DNSFIND_TEST_TTY: '1', TERM_PROGRAM: 'Apple_Terminal', NO_COLOR: '',
+  });
+  assert.equal(apple.stdout, '\n- \x1b[1;36mmikispor\x1b[0m  \x1b[4mhttps://mikispor16.com/\x1b[24m\n');
 
   const iterm = runWithFixture(args, { DNSFIND_TEST_TTY: '1', TERM_PROGRAM: 'iTerm.app' });
-  assert.match(iterm.stdout, /^\x1b\]8;;https:\/\/mikispor16\.com\/\x1b\\/);
+  assert.match(iterm.stdout, /\x1b\]8;;https:\/\/mikispor16\.com\/\x1b\\/);
   assert.ok(iterm.stdout.endsWith('\x1b]8;;\x1b\\\n'));
 });
 
@@ -108,4 +113,29 @@ test('keeps JSON output free of a search indicator in a terminal', () => {
   });
   assert.equal(JSON.parse(stdout).results[0].url, 'https://mikispor16.com/');
   assert.equal(stderr, '');
+});
+
+test('shows an aligned terminal list and groups browser warnings below it', () => {
+  const { stdout, stderr } = runWithFixture(['all', '--dns', 'system'], {
+    DNSFIND_TEST_TTY: '1', DNSFIND_TEST_CHALLENGE: '1', TERM_PROGRAM: 'Apple_Terminal', NO_COLOR: '',
+  });
+
+  assert.ok(stdout.startsWith('\n- '));
+  assert.deepEqual(stdout.trim().replace(/\x1b\[[\d;]+m/g, '').split('\n').sort(), [
+    '- dizipal   https://dizipal1607.com/',
+    '- mikispor  https://mikispor16.com/',
+  ]);
+  assert.match(stdout, /\x1b\[1;36mdizipal\x1b\[0m/);
+  assert.match(stderr, /\n\x1b\[1;33mUyarı:\x1b\[0m dizipal bağlantısı tarayıcı doğrulaması gerektiriyor\.\n$/);
+});
+
+test('uses red for terminal errors and respects NO_COLOR', () => {
+  const args = ['unknown-site', '--dns', 'system'];
+  const tty = { DNSFIND_TEST_TTY: '1', TERM_PROGRAM: 'Apple_Terminal' };
+  const colored = runWithFixture(args, { ...tty, NO_COLOR: '' }, 1);
+  const plain = runWithFixture(args, { ...tty, NO_COLOR: '1' }, 1);
+
+  assert.match(colored.stderr, /\x1b\[1;31mHata:\x1b\[0m Site adı/);
+  assert.match(plain.stderr, /Hata: Site adı/);
+  assert.doesNotMatch(plain.stderr, /\x1b\[[\d;]+m/);
 });

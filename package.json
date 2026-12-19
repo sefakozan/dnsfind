@@ -1,0 +1,16 @@
+{
+  "name": "dnsfind",
+  "version": "0.1.0",
+  "description": "Dizipal ve Mikispor alan adı adaylarını DNS üzerinden bulur.",
+  "type": "module",
+  "engines": {
+    "node": ">=22"
+  },
+  "exports": "./src/index.js",
+  "bin": {
+    "dnsfind": "./src/cli.js"
+  },
+  "files": [
+    "src"
+  ]
+}

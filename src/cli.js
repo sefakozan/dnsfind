@@ -1,15 +1,16 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
-import { findSites } from './index.js';
+import { findCurrentSites, findSites } from './index.js';
 
 const HELP = `Kullanım
   dnsfind [dizipal|mikispor|all] [seçenekler]
 
   --dns MODE          auto (varsayılan), kablonet veya system
   --server IP         Özel DNS sunucusu. Tekrarlanabilir.
-  --from N --to N     Tek site için numara aralığı. Uçlar dahil.
+  --scan              DNS kaydı olan adayları listele.
+  --from N --to N     Tek site için DNS tarama aralığı. Uçlar dahil.
   --domain ALAN_ADI   Tek site için ek aday. Tekrarlanabilir.
-  --json              Tüm adayları ve DNS durumlarını JSON olarak yaz.
+  --json              Sonuçları ve DNS durumlarını JSON olarak yaz.
   -h, --help          Yardımı göster.`;
 
 try {
@@ -18,6 +19,7 @@ try {
     options: {
       dns: { type: 'string' },
       server: { type: 'string', multiple: true },
+      scan: { type: 'boolean' },
       from: { type: 'string' },
       to: { type: 'string' },
       domain: { type: 'string', multiple: true },
@@ -35,7 +37,9 @@ try {
       throw new Error('--from ve --to birlikte pozitif tam sayı olarak verilmelidir.');
     }
 
-    const scan = await findSites({
+    const scanMode = values.scan || customRange || Boolean(values.domain?.length);
+    const find = scanMode ? findSites : findCurrentSites;
+    const scan = await find({
       site: positionals[0],
       dns: values.dns,
       servers: values.server,
@@ -45,7 +49,7 @@ try {
 
     if (values.json) {
       console.log(JSON.stringify(scan, null, 2));
-    } else {
+    } else if (scanMode) {
       if (scan.fallbackReason) {
         console.error('Kablonet DNS kontrolü başarısız (' + scan.fallbackReason + ').');
       }
@@ -57,9 +61,21 @@ try {
       console.error(resolved.length + '/' + scan.results.length + ' adayın adres kaydı bulundu.');
       const errors = scan.results.filter((result) => result.errors).length;
       if (errors) console.error(errors + ' adayda DNS sorgu hatası var. Ayrıntılar için --json kullanın.');
+    } else {
+      const single = scan.results.length === 1;
+      for (const result of scan.results) {
+        if (result.status === 'resolved') {
+          console.log(single ? result.url : [result.site, result.url].join('\t'));
+        } else {
+          console.error(result.site + ': Güncel adres doğrulanamadı.');
+        }
+      }
     }
 
-    if (scan.results.every((result) => result.status === 'error')) process.exitCode = 1;
+    const failed = scanMode
+      ? scan.results.every(({ status }) => status === 'error')
+      : scan.results.some(({ status }) => status !== 'resolved');
+    if (failed) process.exitCode = 1;
   }
 } catch (error) {
   console.error(error.message);

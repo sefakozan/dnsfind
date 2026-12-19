@@ -1,9 +1,20 @@
 import { Resolver } from 'node:dns/promises';
+import { followEntryPoint } from './redirect.js';
 
 const KABLONET_SERVERS = ['62.248.80.161', '62.248.80.162'];
-const DEFAULT_RANGES = {
-  dizipal: [1590, 1630],
-  mikispor: [1, 40],
+const SITES = {
+  dizipal: {
+    range: [1590, 1630],
+    entryPoints: [
+      'https://t.ly/dizipalgiris',
+      'https://dizipal1606.com/',
+      'https://dizipal1603.com/',
+    ],
+  },
+  mikispor: {
+    range: [1, 40],
+    entryPoints: ['https://zupi.cc/mikispor/'],
+  },
 };
 const NO_RECORD = new Set(['ENODATA', 'ENOTFOUND']);
 const WORKERS = 8;
@@ -16,16 +27,13 @@ export async function findSites({
   dns = 'auto',
   servers = [],
 } = {}) {
-  if (site !== 'all' && !Object.hasOwn(DEFAULT_RANGES, site)) {
-    throw new Error('Site adı dizipal, mikispor veya all olmalı.');
-  }
+  const sites = selectSites(site);
   if (site === 'all' && (range !== undefined || domains.length)) {
     throw new Error('Özel aralık veya alan adı için dizipal ya da mikispor seçin.');
   }
 
-  const sites = site === 'all' ? Object.keys(DEFAULT_RANGES) : [site];
   const candidates = sites.flatMap((name) =>
-    buildCandidates(name, range ?? DEFAULT_RANGES[name], domains),
+    buildCandidates(name, range ?? SITES[name].range, domains),
   );
   const { resolver, source, fallbackReason } = await selectResolver(dns, servers);
   const results = new Array(candidates.length);
@@ -39,6 +47,37 @@ export async function findSites({
   }));
 
   return { source, servers: resolver.getServers(), fallbackReason, results };
+}
+
+export async function findCurrentSites({ site = 'all', dns = 'auto', servers = [] } = {}) {
+  const sites = selectSites(site);
+  const { resolver, source, fallbackReason } = await selectResolver(dns, servers);
+  const results = await Promise.all(sites.map((name) => findCurrentSite(resolver, name)));
+
+  return { source, servers: resolver.getServers(), fallbackReason, results };
+}
+
+function selectSites(site) {
+  const names = Object.keys(SITES);
+  if (site === 'all') return names;
+  if (Object.hasOwn(SITES, site)) return [site];
+  throw new Error('Site adı ' + names.join(', ') + ' veya all olmalı.');
+}
+
+async function findCurrentSite(resolver, site) {
+  const hostname = new RegExp('^(?:www[.])?' + site + '[0-9]{0,12}[.][a-z][a-z0-9-]{1,62}$');
+  let failure = { site, status: 'not-found' };
+
+  for (const entryPoint of SITES[site].entryPoints) {
+    const target = await followEntryPoint(entryPoint, hostname);
+    if (!target) continue;
+
+    const candidate = await checkCandidate(resolver, { site, domain: target.domain });
+    const result = { ...candidate, entryPoint, httpStatus: target.httpStatus };
+    if (result.status === 'resolved') return { ...result, url: target.url };
+    if (failure.status === 'not-found') failure = result;
+  }
+  return failure;
 }
 
 function buildCandidates(site, range, extraDomains) {

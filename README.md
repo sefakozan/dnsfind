@@ -8,6 +8,7 @@ Node.js 22 veya üzeri gerekir. Paketi npm üzerinden global olarak kurabilirsin
 
 ```sh
 npm install -g dnsfind
+dnsfind --version
 dnsfind
 dnsfind all
 dnsfind mikispor

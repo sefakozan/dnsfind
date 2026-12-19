@@ -1,5 +1,6 @@
 #!/usr/bin/env node
 import { parseArgs } from 'node:util';
+import manifest from '../package.json' with { type: 'json' };
 import { findCurrentSites, findSites } from './index.js';
 
 const HELP = `Kullanım
@@ -14,6 +15,7 @@ const HELP = `Kullanım
   --from N --to N     Tek site için DNS tarama aralığı. Uçlar dahil.
   --domain ALAN_ADI   Tek site için ek aday. Tekrarlanabilir.
   --json              Sonuçları ve DNS durumlarını JSON olarak yaz.
+  -v, --version       Paket sürümünü göster.
   -h, --help          Yardımı göster.`;
 
 try {
@@ -27,11 +29,14 @@ try {
       to: { type: 'string' },
       domain: { type: 'string', multiple: true },
       json: { type: 'boolean' },
+      version: { type: 'boolean', short: 'v' },
       help: { type: 'boolean', short: 'h' },
     },
   });
 
-  if (values.help || process.argv.length === 2) {
+  if (values.version) {
+    console.log(manifest.version);
+  } else if (values.help || process.argv.length === 2) {
     console.log(HELP);
   } else {
     if (positionals.length > 1) throw new Error('En fazla bir site adı belirtin.');
@@ -78,7 +83,6 @@ try {
   console.error(error.message);
   process.exitCode = 1;
 }
-
 
 function printCurrentSite(result, includeSite) {
   if (!result.url) return;

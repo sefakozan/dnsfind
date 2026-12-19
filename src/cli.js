@@ -16,7 +16,12 @@ const HELP = `Kullanım
   --domain ALAN_ADI   Tek site için ek aday. Tekrarlanabilir.
   --json              Sonuçları ve DNS durumlarını JSON olarak yaz.
   -v, --version       Paket sürümünü göster.
-  -h, --help          Yardımı göster.`;
+  -h, --help          Yardımı göster.
+
+Kablonet yanıt vermezse sistem DNS’i kullanılır.
+Apple Terminal’de URL’yi açmak için ⌘ tuşuna basılı tutup çift tıklayın.`;
+
+const SITE_NAME_WIDTH = 8;
 
 try {
   const { values, positionals } = parseArgs({
@@ -48,9 +53,14 @@ try {
     const scanMode = values.scan || customRange || Boolean(values.domain?.length);
     const find = scanMode ? findSites : findCurrentSites;
     const site = positionals[0] ?? 'all';
+    const preferKablonet = values.dns === 'kablonet';
+    if (preferKablonet && values.server?.length) {
+      throw new Error('Özel DNS ile DNS modu aynı anda seçilemez.');
+    }
+
     const scan = await find({
       site,
-      dns: values.dns,
+      dns: preferKablonet ? 'auto' : values.dns,
       servers: values.server,
       range: customRange ? [Number(values.from), Number(values.to)] : undefined,
       domains: values.domain,
@@ -58,12 +68,13 @@ try {
       onResult: scanMode || values.json ? undefined : (result) => printCurrentSite(result, site === 'all'),
     });
 
+    if (!values.json && preferKablonet && scan.fallbackReason) {
+      console.error('Kablonet DNS yanıt vermedi. Sistem DNS’i kullanıldı.');
+    }
+
     if (values.json) {
       console.log(JSON.stringify(scan, null, 2));
     } else if (scanMode) {
-      if (scan.fallbackReason) {
-        console.error('Kablonet DNS kontrolü başarısız (' + scan.fallbackReason + ').');
-      }
       console.error('Kullanılan DNS: ' + scan.source + ' (' + scan.servers.join(', ') + ')');
       const resolved = scan.results.filter((result) => result.status === 'resolved');
       for (const { site, domain, ipv4, ipv6 } of resolved) {
@@ -86,17 +97,19 @@ try {
 
 function printCurrentSite(result, includeSite) {
   if (!result.url) return;
-  const label = terminalLink(result.url);
-  console.log(includeSite ? [result.site, label].join('\t') : label);
+  const prefix = includeSite ? result.site.padEnd(SITE_NAME_WIDTH) + '  ' : '';
+  console.log(prefix + terminalLink(result.url));
   if (result.status === 'browser-check') {
     console.error(result.site + ' bağlantısı tarayıcı doğrulaması gerektiriyor.');
   }
 }
 
 function terminalLink(url) {
-  if (!process.stdout.isTTY || process.env.TERM === 'dumb'
-      || process.env.TERM_PROGRAM === 'Apple_Terminal') return url;
+  if (!process.stdout.isTTY || process.env.TERM === 'dumb') return url;
+  const label = '\x1b[4m' + url + '\x1b[24m';
+  if (process.env.TERM_PROGRAM === 'Apple_Terminal') return label;
+
   const start = '\x1b]8;;';
   const end = '\x1b\\';
-  return start + url + end + url + start + end;
+  return start + url + end + label + start + end;
 }

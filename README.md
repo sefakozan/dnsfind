@@ -22,11 +22,11 @@ Paket önce giriş yönlendirmelerini ve hedefin DNS kaydını kontrol eder. Bil
 
 Yönlendirmeden adres bulunamazsa paket son bilinen numaradan başlayarak `.com` adreslerini artan sırayla tarar. İlk çalıştırmada Dizipal 1607, Mikispor 16 ile başlar. Bir tarama grubu boş kalırsa arama sonraki numaradan devam eder. Açılan adaylar arasından o gruptaki en yüksek numara seçilir ve sonraki çalışma için kaydedilir. Aramayı `Ctrl+C` ile durdurabilirsiniz.
 
-Bağlantıları terminalden açabilirsiniz. Apple Terminal’de `⌘` tuşuna basılı tutup URL’ye çift tıklayın. [Apple Terminal klavye kestirmeleri](https://support.apple.com/guide/terminal/trmlshtcts/mac)
+URL’ler aynı sütunda ve altı çizili görünür. Apple Terminal’de `⌘` tuşuna basılı tutup URL’ye çift tıklayın. OSC 8 destekleyen terminallerde URL, terminalin bağlantı açma hareketiyle açılır. [Apple Terminal klavye kestirmeleri](https://support.apple.com/guide/terminal/trmlshtcts/mac)
 
 `--json` ile bulunan adreslerin HTTP durumunu (`httpStatus`) ve arama yöntemini (`method`) görebilirsiniz.
 
-Varsayılan `auto` modu önce Kablonet DNS’ini dener, yanıt alamazsa sistem DNS’ine geçer. `--dns kablonet` yalnızca Kablonet’i, `--dns system` doğrudan sistem DNS’ini kullanır. `--server IP` ile özel DNS sunucusu seçebilirsiniz. [Kablonet DNS adresleri](https://www.hostlar.com.tr/yazi/turk-dns-saglayicilari-ve-ozellikleri-nelerdir/)
+Varsayılan `auto` ve `--dns kablonet` önce Kablonet DNS’ini dener, yanıt alamazsa sistem DNS’ine geçer. `--dns system` doğrudan sistem DNS’ini kullanır. `--server IP` ile özel DNS sunucusu seçebilirsiniz. [Kablonet DNS adresleri](https://www.hostlar.com.tr/yazi/turk-dns-saglayicilari-ve-ozellikleri-nelerdir/)
 
 ## DNS aday taraması
 

@@ -76,6 +76,7 @@ function runWithFixture(args, env = {}, exitCode = 0) {
 test('aligns links and preserves plain output when piped', () => {
   const { stdout, stderr } = runWithFixture(['all', '--dns', 'system']);
   assert.equal(stderr, '');
+  assert.ok(stdout.endsWith('\n') && !stdout.endsWith('\n\n'));
   assert.deepEqual(stdout.trimEnd().split('\n').sort(), [
     'dizipal   https://dizipal1607.com/',
     'mikispor  https://mikispor16.com/',
@@ -87,11 +88,11 @@ test('underlines Apple Terminal URLs and emits OSC 8 links for compatible termin
   const apple = runWithFixture(args, {
     DNSFIND_TEST_TTY: '1', TERM_PROGRAM: 'Apple_Terminal', NO_COLOR: '',
   });
-  assert.equal(apple.stdout, '\n  \x1b[38;5;245m•\x1b[0m \x1b[1;92mMikispor\x1b[0m  \x1b[4mhttps://mikispor16.com/\x1b[24m\n');
+  assert.equal(apple.stdout, '\n  \x1b[38;5;245m•\x1b[0m \x1b[1;92mMikispor\x1b[0m  \x1b[4mhttps://mikispor16.com/\x1b[24m\n\n');
 
   const iterm = runWithFixture(args, { DNSFIND_TEST_TTY: '1', TERM_PROGRAM: 'iTerm.app' });
   assert.match(iterm.stdout, /\x1b\]8;;https:\/\/mikispor16\.com\/\x1b\\/);
-  assert.ok(iterm.stdout.endsWith('\x1b]8;;\x1b\\\n'));
+  assert.ok(iterm.stdout.endsWith('\x1b]8;;\x1b\\\n\n'));
 });
 
 test('uses system DNS when the explicit Kablonet choice is unavailable', () => {
@@ -118,14 +119,16 @@ test('keeps JSON output free of a search indicator in a terminal', () => {
     DNSFIND_TEST_TTY: '1',
   });
   assert.equal(JSON.parse(stdout).results[0].url, 'https://mikispor16.com/');
+  assert.ok(stdout.endsWith('}\n'));
   assert.equal(stderr, '');
 });
 
-test('shows an aligned terminal list without browser-check warnings', () => {
+test('shows an aligned terminal list with one trailing blank line and no warnings', () => {
   const { stdout, stderr } = runWithFixture(['all', '--dns', 'system'], {
     DNSFIND_TEST_TTY: '1', DNSFIND_TEST_CHALLENGE: '1', TERM_PROGRAM: 'Apple_Terminal', NO_COLOR: '',
   });
 
+  assert.ok(stdout.endsWith('\n\n') && !stdout.endsWith('\n\n\n'));
   assert.deepEqual(stdout.replace(/\x1b\[[\d;]+m/g, '').trimEnd().split('\n').slice(1).sort(), [
     '  • Dizipal   https://dizipal1607.com/',
     '  • Mikispor  https://mikispor16.com/',

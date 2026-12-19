@@ -98,6 +98,8 @@ try {
       for (const { site, domain, ipv4, ipv6 } of resolved) {
         console.log([site, domain, [...ipv4, ...ipv6].join(', ')].join('\t'));
       }
+    } else if (interactive && printedResult) {
+      console.log();
     }
 
     const failed = scanMode

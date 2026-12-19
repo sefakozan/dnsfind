@@ -1,7 +1,10 @@
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 8;
+const MAX_HTML_BYTES = 32 * 1024;
+const PAGE_TITLE = /<title\b[^>]*>([^<]+)<\/title\s*>/i;
+const BLOCKED_TITLE = /just a moment|access denied|request blocked|domain (?:is )?for sale|captcha/i;
 
-export async function followEntryPoint(entryPoint, hostname) {
+export async function openSite(entryPoint, { hostname, title, requireRedirect = false }) {
   const entry = new URL(entryPoint);
   let url = entry;
   const seen = new Set();
@@ -10,21 +13,29 @@ export async function followEntryPoint(entryPoint, hostname) {
     while (seen.size <= MAX_REDIRECTS && !seen.has(url.href)) {
       seen.add(url.href);
       const response = await fetch(url, {
-        method: 'HEAD',
         redirect: 'manual',
         signal: AbortSignal.timeout(2500),
       });
 
       if (!REDIRECT_STATUSES.has(response.status)) {
-        const isChallenge = response.status === 403
-          && response.headers.get('cf-mitigated') === 'challenge';
-        if (url.hostname === entry.hostname || !hostname.test(url.hostname)) return;
-        if (response.ok || isChallenge) {
-          return { domain: url.hostname, url: url.origin + '/', httpStatus: response.status };
+        const canCheckPage = response.ok
+          && hostname.test(url.hostname)
+          && (!requireRedirect || url.hostname !== entry.hostname)
+          && !response.headers.has('cf-mitigated')
+          && /^text\/html\b/i.test(response.headers.get('content-type') ?? '');
+        if (!canCheckPage) {
+          await response.body?.cancel();
+          return;
+        }
+
+        const pageTitle = await readTitle(response.body);
+        if (title.test(pageTitle) && !BLOCKED_TITLE.test(pageTitle)) {
+          return { domain: url.hostname, url: url.href, httpStatus: response.status };
         }
         return;
       }
 
+      await response.body?.cancel();
       const location = response.headers.get('location');
       if (!location) return;
       const next = new URL(location, url);
@@ -34,6 +45,30 @@ export async function followEntryPoint(entryPoint, hostname) {
       url = next;
     }
   } catch {
-    // A failed request leaves the next configured entry point available.
+    // A failed request leaves the next source or candidate available.
+  }
+}
+
+async function readTitle(body) {
+  if (!body) return '';
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let html = '';
+  let remaining = MAX_HTML_BYTES;
+
+  try {
+    while (remaining > 0) {
+      const { value, done } = await reader.read();
+      if (done) break;
+
+      const bytes = value.subarray(0, remaining);
+      remaining -= bytes.length;
+      html += decoder.decode(bytes, { stream: true });
+      const match = PAGE_TITLE.exec(html);
+      if (match) return match[1].replace(/&nbsp;|&#160;/gi, ' ');
+    }
+    return '';
+  } finally {
+    await reader.cancel();
   }
 }

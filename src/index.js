@@ -1,10 +1,13 @@
 import { Resolver } from 'node:dns/promises';
-import { followEntryPoint } from './redirect.js';
+import { lastKnownNumber, rememberNumber } from './cache.js';
+import { openSite } from './redirect.js';
 
 const KABLONET_SERVERS = ['62.248.80.161', '62.248.80.162'];
 const SITES = {
   dizipal: {
     range: [1590, 1630],
+    lastKnown: 1607,
+    title: /dizi[\s-]*pal/i,
     entryPoints: [
       'https://t.ly/dizipalgiris',
       'https://dizipal1606.com/',
@@ -13,11 +16,14 @@ const SITES = {
   },
   mikispor: {
     range: [1, 40],
+    lastKnown: 16,
+    title: /miki[\s-]*(?:spor|tv)/i,
     entryPoints: ['https://zupi.cc/mikispor/'],
   },
 };
 const NO_RECORD = new Set(['ENODATA', 'ENOTFOUND']);
 const WORKERS = 8;
+const FALLBACK_COUNT = 20;
 const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
 export async function findSites({
@@ -65,19 +71,51 @@ function selectSites(site) {
 }
 
 async function findCurrentSite(resolver, site) {
-  const hostname = new RegExp('^(?:www[.])?' + site + '[0-9]{0,12}[.][a-z][a-z0-9-]{1,62}$');
+  const { entryPoints, lastKnown, title } = SITES[site];
+  const hostname = new RegExp('^(?:www[.])?' + site + '([0-9]{0,12})[.][a-z][a-z0-9-]{1,62}$');
+  const start = await lastKnownNumber(site, lastKnown);
   let failure = { site, status: 'not-found' };
 
-  for (const entryPoint of SITES[site].entryPoints) {
-    const target = await followEntryPoint(entryPoint, hostname);
+  for (const entryPoint of entryPoints) {
+    const target = await openSite(entryPoint, { hostname, title, requireRedirect: true });
     if (!target) continue;
 
     const candidate = await checkCandidate(resolver, { site, domain: target.domain });
     const result = { ...candidate, entryPoint, httpStatus: target.httpStatus };
-    if (result.status === 'resolved') return { ...result, url: target.url };
+    if (result.status === 'resolved') {
+      await rememberNumber(site, start, Number(hostname.exec(target.domain)[1]));
+      return { ...result, method: 'redirect', url: target.url };
+    }
     if (failure.status === 'not-found') failure = result;
   }
-  return failure;
+
+  const end = start + FALLBACK_COUNT - 1;
+  let best;
+  let newest = start - 1;
+
+  for (let number = start; number <= end; number++) {
+    const domain = site + number + '.com';
+    const candidate = await checkCandidate(resolver, { site, domain });
+    if (candidate.status !== 'resolved') continue;
+
+    const entryPoint = 'https://' + domain + '/';
+    const target = await openSite(entryPoint, { hostname, title });
+    if (!target) continue;
+
+    const targetNumber = Number(hostname.exec(target.domain)[1]) || number;
+    if (targetNumber <= newest) continue;
+
+    const verified = target.domain === domain
+      ? candidate
+      : await checkCandidate(resolver, { site, domain: target.domain });
+    if (verified.status !== 'resolved') continue;
+
+    newest = targetNumber;
+    best = { ...verified, entryPoint, url: target.url, httpStatus: target.httpStatus, method: 'number-scan' };
+  }
+
+  if (best) await rememberNumber(site, start, newest);
+  return { ...(best ?? failure), scannedRange: [start, end] };
 }
 
 function buildCandidates(site, range, extraDomains) {

@@ -67,7 +67,9 @@ try {
         if (result.status === 'resolved') {
           console.log(single ? result.url : [result.site, result.url].join('\t'));
         } else {
-          console.error(result.site + ': Güncel adres doğrulanamadı.');
+          const range = result.scannedRange?.join('–');
+          const detail = range ? ' (' + range + ' tarandı)' : '';
+          console.error(result.site + ' için açılan bir adres bulunamadı' + detail + '.');
         }
       }
     }

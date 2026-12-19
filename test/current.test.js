@@ -1,10 +1,35 @@
 import assert from 'node:assert/strict';
 import { Resolver } from 'node:dns/promises';
-import test from 'node:test';
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { beforeEach, afterEach } from 'node:test';
 import { findCurrentSites } from '../src/index.js';
 
 const DIZIPAL_ENTRY = 'https://t.ly/dizipalgiris';
 const MIKISPOR_ENTRY = 'https://zupi.cc/mikispor/';
+
+let cacheHome;
+let previousCacheHome;
+
+beforeEach(async () => {
+  previousCacheHome = process.env.XDG_CACHE_HOME;
+  cacheHome = await mkdtemp(join(tmpdir(), 'dnsfind-test-'));
+  process.env.XDG_CACHE_HOME = cacheHome;
+});
+
+afterEach(async () => {
+  if (previousCacheHome === undefined) delete process.env.XDG_CACHE_HOME;
+  else process.env.XDG_CACHE_HOME = previousCacheHome;
+  await rm(cacheHome, { recursive: true, force: true });
+});
+
+function page(title, options = {}) {
+  return new Response('<html><head><title>' + title + '</title></head></html>', {
+    ...options,
+    headers: { 'content-type': 'text/html; charset=utf-8', ...options.headers },
+  });
+}
 
 function redirect(location) {
   return new Response(null, { status: 302, headers: { location } });
@@ -38,32 +63,34 @@ test('finds one current address for each registered site', async (t) => {
   mockRequests(t, new Map([
     [DIZIPAL_ENTRY, redirect(old)],
     [old, redirect(dizipal)],
-    [dizipal, new Response(null, { status: 403, headers: { 'cf-mitigated': 'challenge' } })],
+    [dizipal, page('Dizipal | Güncel Giriş')],
     [MIKISPOR_ENTRY, redirect(mikispor)],
-    [mikispor, new Response(null)],
+    [mikispor, page('Miki TV | Canlı Maç')],
   ]));
   const lookup = mockDns(t, new Set(['dizipal1606.com', 'dizipal1607.com', 'mikispor16.com']));
 
   const { results } = await findCurrentSites({ dns: 'system' });
 
   assert.deepEqual(results.map(({ site, url, httpStatus }) => [site, url, httpStatus]), [
-    ['dizipal', dizipal, 403],
+    ['dizipal', dizipal, 200],
     ['mikispor', mikispor, 200],
   ]);
   assert.equal(lookup.mock.callCount(), 2);
+  assert.ok(results.every(({ method }) => method === 'redirect'));
 });
 
 test('checks only the selected service and requires a DNS address', async (t) => {
   const mikispor = 'https://mikispor17.com/';
   const requested = mockRequests(t, new Map([
     [MIKISPOR_ENTRY, redirect(mikispor)],
-    [mikispor, new Response(null)],
+    [mikispor, page('Miki TV | Canlı Maç')],
   ]));
   mockDns(t, new Set());
 
   const { results } = await findCurrentSites({ site: 'mikispor', dns: 'system' });
 
   assert.deepEqual(requested, [MIKISPOR_ENTRY, mikispor]);
+  assert.deepEqual(results[0].scannedRange, [16, 35]);
   assert.equal(results.length, 1);
   assert.equal(results[0].status, 'no-address');
   assert.equal(results[0].url, undefined);
@@ -73,10 +100,11 @@ test('does not follow an unrelated redirect', async (t) => {
   const requested = mockRequests(t, new Map([
     [MIKISPOR_ENTRY, redirect('https://mikispor16.com.example.org/')],
   ]));
+  mockDns(t, new Set());
   const { results } = await findCurrentSites({ site: 'mikispor', dns: 'system' });
 
   assert.deepEqual(requested, [MIKISPOR_ENTRY]);
-  assert.deepEqual(results, [{ site: 'mikispor', status: 'not-found' }]);
+  assert.deepEqual(results, [{ site: 'mikispor', status: 'not-found', scannedRange: [16, 35] }]);
 });
 
 test('tries another entry point when the short link is unavailable', async (t) => {
@@ -85,7 +113,7 @@ test('tries another entry point when the short link is unavailable', async (t) =
   mockRequests(t, new Map([
     [DIZIPAL_ENTRY, new Response(null, { status: 503 })],
     [old, redirect(current)],
-    [current, new Response(null)],
+    [current, page('Dizipal | Güncel Giriş')],
   ]));
   mockDns(t, new Set(['dizipal1641.com']));
 
@@ -93,4 +121,50 @@ test('tries another entry point when the short link is unavailable', async (t) =
 
   assert.equal(results[0].url, current);
   assert.equal(results[0].entryPoint, old);
+});
+
+test('increments from the last known address and saves the newest site that opens', async (t) => {
+  const blocked = 'https://dizipal1607.com/';
+  const older = 'https://dizipal1609.com/';
+  const newest = 'https://dizipal1611.com/';
+  const parked = 'https://dizipal1612.com/';
+  const softBlock = 'https://dizipal1613.com/';
+  const requested = mockRequests(t, new Map([
+    [DIZIPAL_ENTRY, redirect(blocked)],
+    [blocked, page('Just a moment...', { status: 403, headers: { 'cf-mitigated': 'challenge' } })],
+    [older, page('Dizipal | Güncel Giriş')],
+    [newest, page('Dizipal | Güncel Giriş')],
+    [parked, page('Domain for Sale')],
+    [softBlock, page('Dizipal | Access denied')],
+  ]));
+  const lookup = mockDns(t, new Set([
+    'dizipal1607.com', 'dizipal1609.com', 'dizipal1611.com', 'dizipal1612.com', 'dizipal1613.com',
+  ]));
+
+  const { results } = await findCurrentSites({ site: 'dizipal', dns: 'system' });
+
+  assert.deepEqual(results[0].scannedRange, [1607, 1626]);
+  assert.equal(results[0].url, newest);
+  assert.equal(results[0].method, 'number-scan');
+  assert.deepEqual(lookup.mock.calls.slice(0, 4).map(({ arguments: [domain] }) => domain), [
+    'dizipal1607.com', 'dizipal1608.com', 'dizipal1609.com', 'dizipal1610.com',
+  ]);
+  assert.deepEqual(requested.slice(-5), [blocked, older, newest, parked, softBlock]);
+
+  const next = await findCurrentSites({ site: 'dizipal', dns: 'system' });
+  assert.deepEqual(next.results[0].scannedRange, [1611, 1630]);
+});
+
+test('returns no URL when the only DNS candidate is a challenge page', async (t) => {
+  const blocked = 'https://dizipal1607.com/';
+  mockRequests(t, new Map([
+    [DIZIPAL_ENTRY, redirect(blocked)],
+    [blocked, page('Just a moment...', { status: 403, headers: { 'cf-mitigated': 'challenge' } })],
+  ]));
+  mockDns(t, new Set(['dizipal1607.com']));
+
+  const { results } = await findCurrentSites({ site: 'dizipal', dns: 'system' });
+
+  assert.equal(results[0].status, 'not-found');
+  assert.equal(results[0].url, undefined);
 });

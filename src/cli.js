@@ -23,10 +23,10 @@ Apple Terminal’de URL’yi açmak için ⌘ tuşuna basılı tutup çift tıkl
 
 const SITE_NAME_WIDTH = 8;
 const COLORS = {
-  bullet: ['90', '38;5;245'],
-  site: ['1', '1;38;5;183'],
-  warning: ['1;33', '1;38;5;179'],
-  error: ['1;31', '1;38;5;210'],
+  bullet: { standard: '90', indexed: '38;5;245' },
+  site: { standard: '1;92', trueColor: '1;38;2;105;240;136' },
+  warning: { standard: '1;33', indexed: '1;38;5;179' },
+  error: { standard: '1;31', indexed: '1;38;5;210' },
 };
 
 try {
@@ -153,12 +153,15 @@ function isInteractive(stream) {
   return stream.isTTY && process.env.TERM !== 'dumb';
 }
 
-function style(text, [standard, indexed], stream) {
+function style(text, { standard, indexed, trueColor }, stream) {
   if (!isInteractive(stream) || process.env.NO_COLOR) return text;
 
   const extended = /256color|direct/.test(process.env.TERM ?? '')
     || /^(?:truecolor|24bit)$/.test(process.env.COLORTERM ?? '');
-  return '\x1b[' + (extended ? indexed : standard) + 'm' + text + '\x1b[0m';
+  const sgr = trueColor && stream.hasColors?.(2 ** 24)
+    ? trueColor
+    : (extended ? indexed ?? standard : standard);
+  return '\x1b[' + sgr + 'm' + text + '\x1b[0m';
 }
 
 function terminalLink(url) {

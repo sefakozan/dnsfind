@@ -49,6 +49,9 @@ const networkFixture = Buffer.from(`
   if (process.env.DNSFIND_TEST_TTY) {
     Object.defineProperty(process.stdout, 'isTTY', { value: true });
     Object.defineProperty(process.stderr, 'isTTY', { value: true });
+    if (process.env.DNSFIND_TEST_TRUECOLOR) {
+      Object.defineProperty(process.stdout, 'hasColors', { value: (count) => count <= 2 ** 24 });
+    }
   }
 `).toString('base64');
 
@@ -81,7 +84,7 @@ test('underlines Apple Terminal URLs and emits OSC 8 links for compatible termin
   const apple = runWithFixture(args, {
     DNSFIND_TEST_TTY: '1', TERM_PROGRAM: 'Apple_Terminal', NO_COLOR: '',
   });
-  assert.equal(apple.stdout, '\n  \x1b[38;5;245m•\x1b[0m \x1b[1;38;5;183mMikispor\x1b[0m  \x1b[4mhttps://mikispor16.com/\x1b[24m\n');
+  assert.equal(apple.stdout, '\n  \x1b[38;5;245m•\x1b[0m \x1b[1;92mMikispor\x1b[0m  \x1b[4mhttps://mikispor16.com/\x1b[24m\n');
 
   const iterm = runWithFixture(args, { DNSFIND_TEST_TTY: '1', TERM_PROGRAM: 'iTerm.app' });
   assert.match(iterm.stdout, /\x1b\]8;;https:\/\/mikispor16\.com\/\x1b\\/);
@@ -124,7 +127,7 @@ test('shows an aligned terminal list and groups browser warnings below it', () =
     '  • Dizipal   https://dizipal1607.com/',
     '  • Mikispor  https://mikispor16.com/',
   ]);
-  assert.match(stdout, /\x1b\[1;38;5;183mDizipal\x1b\[0m/);
+  assert.match(stdout, /\x1b\[1;92mDizipal\x1b\[0m/);
   assert.match(stderr, /\n  \x1b\[1;38;5;179mUyarı:\x1b\[0m dizipal bağlantısı tarayıcı doğrulaması gerektiriyor\.\n$/);
 });
 
@@ -139,10 +142,17 @@ test('uses red for terminal errors and respects NO_COLOR', () => {
   assert.doesNotMatch(plain.stderr, /\x1b\[[\d;]+m/);
 });
 
-test('uses understated fallback styling on a terminal with standard colors', () => {
+test('uses the bright-green fallback on a terminal with standard colors', () => {
   const { stdout } = runWithFixture(['mikispor', '--dns', 'system'], {
     DNSFIND_TEST_TTY: '1', TERM_PROGRAM: 'Apple_Terminal', TERM: 'xterm', COLORTERM: '', NO_COLOR: '',
   });
-  assert.match(stdout, /\x1b\[90m•\x1b\[0m \x1b\[1mMikispor\x1b\[0m/);
+  assert.match(stdout, /\x1b\[90m•\x1b\[0m \x1b\[1;92mMikispor\x1b\[0m/);
   assert.doesNotMatch(stdout, /\x1b\[[\d;]*38;5;/);
+});
+
+test('uses the ytsave progress green on a true-color terminal', () => {
+  const { stdout } = runWithFixture(['mikispor', '--dns', 'system'], {
+    DNSFIND_TEST_TTY: '1', DNSFIND_TEST_TRUECOLOR: '1', TERM_PROGRAM: 'iTerm.app', NO_COLOR: '',
+  });
+  assert.match(stdout, /\x1b\[1;38;2;105;240;136mMikispor\x1b\[0m/);
 });

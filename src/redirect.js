@@ -18,10 +18,19 @@ export async function openSite(entryPoint, { hostname, title, requireRedirect = 
       });
 
       if (!REDIRECT_STATUSES.has(response.status)) {
+        const isSite = hostname.test(url.hostname);
+        const isRedirectTarget = url.hostname !== entry.hostname;
+        const isChallenge = response.headers.get('cf-mitigated') === 'challenge';
+        const target = { domain: url.hostname, url: url.href, httpStatus: response.status };
+        if (isChallenge && requireRedirect && isSite && isRedirectTarget) {
+          await response.body?.cancel();
+          return { ...target, browserCheck: true };
+        }
+
         const canCheckPage = response.ok
-          && hostname.test(url.hostname)
-          && (!requireRedirect || url.hostname !== entry.hostname)
-          && !response.headers.has('cf-mitigated')
+          && isSite
+          && (!requireRedirect || isRedirectTarget)
+          && !isChallenge
           && /^text\/html\b/i.test(response.headers.get('content-type') ?? '');
         if (!canCheckPage) {
           await response.body?.cancel();
@@ -30,7 +39,7 @@ export async function openSite(entryPoint, { hostname, title, requireRedirect = 
 
         const pageTitle = await readTitle(response.body);
         if (title.test(pageTitle) && !BLOCKED_TITLE.test(pageTitle)) {
-          return { domain: url.hostname, url: url.href, httpStatus: response.status };
+          return target;
         }
         return;
       }

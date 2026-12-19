@@ -3,7 +3,10 @@ import { parseArgs } from 'node:util';
 import { findCurrentSites, findSites } from './index.js';
 
 const HELP = `Kullanım
-  dnsfind [dizipal|mikispor|all] [seçenekler]
+  dnsfind               Yardımı göster.
+  dnsfind all           Kayıtlı tüm siteleri ara.
+  dnsfind dizipal       Dizipal adresini ara.
+  dnsfind mikispor      Mikispor adresini ara.
 
   --dns MODE          auto (varsayılan), kablonet veya system
   --server IP         Özel DNS sunucusu. Tekrarlanabilir.
@@ -28,7 +31,7 @@ try {
     },
   });
 
-  if (values.help) {
+  if (values.help || process.argv.length === 2) {
     console.log(HELP);
   } else {
     if (positionals.length > 1) throw new Error('En fazla bir site adı belirtin.');
@@ -39,12 +42,15 @@ try {
 
     const scanMode = values.scan || customRange || Boolean(values.domain?.length);
     const find = scanMode ? findSites : findCurrentSites;
+    const site = positionals[0] ?? 'all';
     const scan = await find({
-      site: positionals[0],
+      site,
       dns: values.dns,
       servers: values.server,
       range: customRange ? [Number(values.from), Number(values.to)] : undefined,
       domains: values.domain,
+      keepSearching: !scanMode,
+      onResult: scanMode || values.json ? undefined : (result) => printCurrentSite(result, site === 'all'),
     });
 
     if (values.json) {
@@ -61,25 +67,32 @@ try {
       console.error(resolved.length + '/' + scan.results.length + ' adayın adres kaydı bulundu.');
       const errors = scan.results.filter((result) => result.errors).length;
       if (errors) console.error(errors + ' adayda DNS sorgu hatası var. Ayrıntılar için --json kullanın.');
-    } else {
-      const single = scan.results.length === 1;
-      for (const result of scan.results) {
-        if (result.status === 'resolved') {
-          console.log(single ? result.url : [result.site, result.url].join('\t'));
-        } else {
-          const range = result.scannedRange?.join('–');
-          const detail = range ? ' (' + range + ' tarandı)' : '';
-          console.error(result.site + ' için açılan bir adres bulunamadı' + detail + '.');
-        }
-      }
     }
 
     const failed = scanMode
       ? scan.results.every(({ status }) => status === 'error')
-      : scan.results.some(({ status }) => status !== 'resolved');
+      : scan.results.some(({ url }) => !url);
     if (failed) process.exitCode = 1;
   }
 } catch (error) {
   console.error(error.message);
   process.exitCode = 1;
+}
+
+
+function printCurrentSite(result, includeSite) {
+  if (!result.url) return;
+  const label = terminalLink(result.url);
+  console.log(includeSite ? [result.site, label].join('\t') : label);
+  if (result.status === 'browser-check') {
+    console.error(result.site + ' bağlantısı tarayıcı doğrulaması gerektiriyor.');
+  }
+}
+
+function terminalLink(url) {
+  if (!process.stdout.isTTY || process.env.TERM === 'dumb'
+      || process.env.TERM_PROGRAM === 'Apple_Terminal') return url;
+  const start = '\x1b]8;;';
+  const end = '\x1b\\';
+  return start + url + end + url + start + end;
 }

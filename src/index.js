@@ -1,4 +1,5 @@
 import { Resolver } from 'node:dns/promises';
+import { setTimeout as delay } from 'node:timers/promises';
 import { lastKnownNumber, rememberNumber } from './cache.js';
 import { openSite } from './redirect.js';
 
@@ -55,10 +56,20 @@ export async function findSites({
   return { source, servers: resolver.getServers(), fallbackReason, results };
 }
 
-export async function findCurrentSites({ site = 'all', dns = 'auto', servers = [] } = {}) {
+export async function findCurrentSites({
+  site = 'all',
+  dns = 'auto',
+  servers = [],
+  keepSearching = false,
+  onResult,
+} = {}) {
   const sites = selectSites(site);
   const { resolver, source, fallbackReason } = await selectResolver(dns, servers);
-  const results = await Promise.all(sites.map((name) => findCurrentSite(resolver, name)));
+  const results = await Promise.all(sites.map(async (name) => {
+    const result = await findCurrentSite(resolver, name, keepSearching);
+    onResult?.(result);
+    return result;
+  }));
 
   return { source, servers: resolver.getServers(), fallbackReason, results };
 }
@@ -70,11 +81,34 @@ function selectSites(site) {
   throw new Error('Site adı ' + names.join(', ') + ' veya all olmalı.');
 }
 
-async function findCurrentSite(resolver, site) {
+async function findCurrentSite(resolver, site, keepSearching) {
   const { entryPoints, lastKnown, title } = SITES[site];
   const hostname = new RegExp('^(?:www[.])?' + site + '([0-9]{0,12})[.][a-z][a-z0-9-]{1,62}$');
   const start = await lastKnownNumber(site, lastKnown);
-  let failure = { site, status: 'not-found' };
+
+  for (let from = start; ; from += FALLBACK_COUNT) {
+    const redirect = await checkEntryPoints(resolver, site, entryPoints, hostname, title);
+    if (redirect.url) {
+      if (redirect.status === 'resolved') {
+        await rememberNumber(site, start, Number(hostname.exec(redirect.domain)[1]));
+      }
+      return redirect;
+    }
+
+    const to = from + FALLBACK_COUNT - 1;
+    const best = await scanForCurrentSite(resolver, site, hostname, title, from, to);
+    if (best) {
+      await rememberNumber(site, start, best.number);
+      return { ...best.result, scannedRange: [start, to] };
+    }
+    if (!keepSearching) return { ...redirect, scannedRange: [start, to] };
+
+    await delay(2000);
+  }
+}
+
+async function checkEntryPoints(resolver, site, entryPoints, hostname, title) {
+  let fallback = { site, status: 'not-found' };
 
   for (const entryPoint of entryPoints) {
     const target = await openSite(entryPoint, { hostname, title, requireRedirect: true });
@@ -83,17 +117,21 @@ async function findCurrentSite(resolver, site) {
     const candidate = await checkCandidate(resolver, { site, domain: target.domain });
     const result = { ...candidate, entryPoint, httpStatus: target.httpStatus };
     if (result.status === 'resolved') {
-      await rememberNumber(site, start, Number(hostname.exec(target.domain)[1]));
-      return { ...result, method: 'redirect', url: target.url };
+      const status = target.browserCheck ? 'browser-check' : 'resolved';
+      const match = { ...result, status, method: 'redirect', url: target.url };
+      if (status === 'resolved') return match;
+      if (fallback.status !== 'browser-check') fallback = match;
+    } else if (fallback.status === 'not-found') {
+      fallback = result;
     }
-    if (failure.status === 'not-found') failure = result;
   }
+  return fallback;
+}
 
-  const end = start + FALLBACK_COUNT - 1;
+async function scanForCurrentSite(resolver, site, hostname, title, from, to) {
   let best;
-  let newest = start - 1;
-
-  for (let number = start; number <= end; number++) {
+  let newest = from - 1;
+  for (let number = from; number <= to; number++) {
     const domain = site + number + '.com';
     const candidate = await checkCandidate(resolver, { site, domain });
     if (candidate.status !== 'resolved') continue;
@@ -113,9 +151,7 @@ async function findCurrentSite(resolver, site) {
     newest = targetNumber;
     best = { ...verified, entryPoint, url: target.url, httpStatus: target.httpStatus, method: 'number-scan' };
   }
-
-  if (best) await rememberNumber(site, start, newest);
-  return { ...(best ?? failure), scannedRange: [start, end] };
+  if (best) return { result: best, number: newest };
 }
 
 function buildCandidates(site, range, extraDomains) {

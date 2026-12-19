@@ -130,7 +130,7 @@ test('increments from the last known address and saves the newest site that open
   const parked = 'https://dizipal1612.com/';
   const softBlock = 'https://dizipal1613.com/';
   const requested = mockRequests(t, new Map([
-    [DIZIPAL_ENTRY, redirect(blocked)],
+    [DIZIPAL_ENTRY, new Response(null, { status: 503 })],
     [blocked, page('Just a moment...', { status: 403, headers: { 'cf-mitigated': 'challenge' } })],
     [older, page('Dizipal | Güncel Giriş')],
     [newest, page('Dizipal | Güncel Giriş')],
@@ -155,7 +155,7 @@ test('increments from the last known address and saves the newest site that open
   assert.deepEqual(next.results[0].scannedRange, [1611, 1630]);
 });
 
-test('returns no URL when the only DNS candidate is a challenge page', async (t) => {
+test('returns the trusted redirect target as a browser-check result', async (t) => {
   const blocked = 'https://dizipal1607.com/';
   mockRequests(t, new Map([
     [DIZIPAL_ENTRY, redirect(blocked)],
@@ -165,6 +165,31 @@ test('returns no URL when the only DNS candidate is a challenge page', async (t)
 
   const { results } = await findCurrentSites({ site: 'dizipal', dns: 'system' });
 
-  assert.equal(results[0].status, 'not-found');
-  assert.equal(results[0].url, undefined);
+  assert.equal(results[0].status, 'browser-check');
+  assert.equal(results[0].url, blocked);
+  assert.equal(results[0].httpStatus, 403);
+});
+
+test('keeps scanning past the initial range and reports each site as it is found', async (t) => {
+  const blocked = 'https://dizipal1607.com/';
+  const dizipal = 'https://dizipal1627.com/';
+  const mikispor = 'https://mikispor16.com/';
+  mockRequests(t, new Map([
+    [blocked, page('Just a moment...', { status: 403, headers: { 'cf-mitigated': 'challenge' } })],
+    [dizipal, page('Dizipal | Güncel Giriş')],
+    [MIKISPOR_ENTRY, redirect(mikispor)],
+    [mikispor, page('Miki TV | Canlı Maç')],
+  ]));
+  mockDns(t, new Set(['dizipal1607.com', 'dizipal1627.com', 'mikispor16.com']));
+  const found = [];
+
+  const { results } = await findCurrentSites({
+    dns: 'system',
+    keepSearching: true,
+    onResult: ({ site }) => found.push(site),
+  });
+
+  assert.deepEqual(found, ['mikispor', 'dizipal']);
+  assert.equal(results[0].url, dizipal);
+  assert.deepEqual(results[0].scannedRange, [1607, 1646]);
 });

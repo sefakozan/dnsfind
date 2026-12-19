@@ -9,16 +9,21 @@ Node.js 22 veya üzeri gerekir. Paketi npm üzerinden global olarak kurabilirsin
 ```sh
 npm install -g dnsfind
 dnsfind
+dnsfind all
 dnsfind mikispor
 dnsfind dizipal
 dnsfind mikispor --json
 ```
 
-`dnsfind` kayıtlı tüm siteleri kontrol eder ve bulunan her site için adını ve URL’sini yazar. Site adı verilirse yalnızca o sitenin URL’sini yazar. Açılan bir adres bulunamazsa komut hata durumuyla çıkar, varsa diğer sitelerin sonuçlarını da gösterir.
+`dnsfind` kullanım yardımını gösterir. `dnsfind all` kayıtlı tüm siteleri paralel arar ve bulduğu adresleri sırayla bekletmeden yazdırır. Site adı verilirse yalnızca o site aranır.
 
-Paket önce giriş yönlendirmelerini dener. Hiçbiri açılan bir sayfaya ulaşmazsa son bilinen numaradan başlayarak 20 ardışık `.com` adresini küçükten büyüğe tarar. İlk çalıştırmada Dizipal 1607, Mikispor 16 ile başlar. Açılan adaylar arasından numarası en büyük olanı döndürür ve bulduğu yeni numarayı sonraki çalıştırmalar için yerel önbelleğe kaydeder. Cloudflare doğrulaması ve park sayfaları sonuç olarak elenir.
+Paket önce giriş yönlendirmelerini ve hedefin DNS kaydını kontrol eder. Bilinen bir yönlendirme Cloudflare doğrulamasına ulaşırsa adres `browser-check` olarak görünür ve tarayıcıda açılabilir. Tek başına DNS kaydı bulunan veya doğrulama ekranı gösteren tarama adayları sonuç sayılmaz.
 
-`--json` ile kullanılan yöntemi (`method`), başarılı sayfanın HTTP durumunu (`httpStatus`) ve yapılan numara taramasının aralığını (`scannedRange`) görebilirsiniz.
+Yönlendirmeden adres bulunamazsa paket son bilinen numaradan başlayarak `.com` adreslerini artan sırayla tarar. İlk çalıştırmada Dizipal 1607, Mikispor 16 ile başlar. Bir tarama grubu boş kalırsa arama sonraki numaradan devam eder. Açılan adaylar arasından o gruptaki en yüksek numara seçilir ve sonraki çalışma için kaydedilir. Aramayı `Ctrl+C` ile durdurabilirsiniz.
+
+Bağlantıları terminalden açabilirsiniz. Apple Terminal’de `⌘` tuşuna basılı tutup URL’ye çift tıklayın. [Apple Terminal klavye kestirmeleri](https://support.apple.com/guide/terminal/trmlshtcts/mac)
+
+`--json` ile bulunan adreslerin HTTP durumunu (`httpStatus`) ve arama yöntemini (`method`) görebilirsiniz.
 
 Varsayılan `auto` modu önce Kablonet DNS’ini dener, yanıt alamazsa sistem DNS’ine geçer. `--dns kablonet` yalnızca Kablonet’i, `--dns system` doğrudan sistem DNS’ini kullanır. `--server IP` ile özel DNS sunucusu seçebilirsiniz. [Kablonet DNS adresleri](https://www.hostlar.com.tr/yazi/turk-dns-saglayicilari-ve-ozellikleri-nelerdir/)
 
@@ -45,4 +50,4 @@ const candidates = await findSites({ site: 'mikispor', range: [10, 45] });
 console.log(candidates.results.filter(({ status }) => status === 'resolved'));
 ```
 
-Her iki işlev de kullanılan DNS kaynağını `source` alanında bildirir. Başarılı sonuçlarda `status` değeri `resolved` olur. `findCurrentSites` açılan bir sayfa bulamazsa `not-found` döndürebilir. DNS yanıtında adres kaydı yoksa `no-address`, sorgu başarısızsa `error` kullanılır. DNS hatalarının ayrıntıları `errors.A` ve `errors.AAAA` alanlarındadır.
+JavaScript API’si varsayılan olarak bir tarama grubu dener. Sonuca kadar aramak için `keepSearching: true` verilebilir. Her iki işlev de kullanılan DNS kaynağını `source` alanında bildirir. Başarılı sonuçlarda `status` değeri `resolved` olur. `findCurrentSites` açılan bir sayfa bulamazsa `not-found` döndürebilir. DNS yanıtında adres kaydı yoksa `no-address`, sorgu başarısızsa `error` kullanılır. DNS hatalarının ayrıntıları `errors.A` ve `errors.AAAA` alanlarındadır.

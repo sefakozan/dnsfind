@@ -16,6 +16,7 @@ test('prints the package version for --version and -v', () => {
 
 const networkFixture = Buffer.from(`
   import { Resolver } from 'node:dns/promises';
+  import { setTimeout as delay } from 'node:timers/promises';
 
   Resolver.prototype.resolve4 = async function (domain) {
     if (domain === 'example.com' && this.getServers().includes('62.248.80.161')) {
@@ -28,6 +29,7 @@ const networkFixture = Buffer.from(`
   };
 
   globalThis.fetch = async (url) => {
+    if (process.env.DNSFIND_TEST_SLOW) await delay(120);
     const redirects = {
       't.ly': 'https://dizipal1607.com/',
       'zupi.cc': 'https://mikispor16.com/',
@@ -43,6 +45,7 @@ const networkFixture = Buffer.from(`
 
   if (process.env.DNSFIND_TEST_TTY) {
     Object.defineProperty(process.stdout, 'isTTY', { value: true });
+    Object.defineProperty(process.stderr, 'isTTY', { value: true });
   }
 `).toString('base64');
 
@@ -62,7 +65,8 @@ function runWithFixture(args, env = {}) {
 }
 
 test('aligns links and preserves plain output when piped', () => {
-  const { stdout } = runWithFixture(['all', '--dns', 'system']);
+  const { stdout, stderr } = runWithFixture(['all', '--dns', 'system']);
+  assert.equal(stderr, '');
   assert.deepEqual(stdout.trimEnd().split('\n').sort(), [
     'dizipal   https://dizipal1607.com/',
     'mikispor  https://mikispor16.com/',
@@ -85,5 +89,23 @@ test('uses system DNS when the explicit Kablonet choice is unavailable', () => {
   assert.equal(scan.source, 'system');
   assert.equal(scan.fallbackReason, 'ETIMEOUT');
   assert.equal(scan.results[0].url, 'https://mikispor16.com/');
+  assert.equal(stderr, '');
+});
+
+test('animates a muted search indicator and clears it after a result', () => {
+  const { stdout, stderr } = runWithFixture(['mikispor', '--dns', 'system'], {
+    DNSFIND_TEST_TTY: '1', DNSFIND_TEST_SLOW: '1', NO_COLOR: '',
+  });
+  const frames = [...stderr.matchAll(/\x1b\[90m(.) Aranıyor\.\.\.\x1b\[39m/gu)];
+  assert.ok(new Set(frames.map(([, frame]) => frame)).size >= 2);
+  assert.ok(stderr.endsWith('\r\x1b[2K'));
+  assert.doesNotMatch(stdout, /Aranıyor/);
+});
+
+test('keeps JSON output free of a search indicator in a terminal', () => {
+  const { stdout, stderr } = runWithFixture(['mikispor', '--dns', 'system', '--json'], {
+    DNSFIND_TEST_TTY: '1',
+  });
+  assert.equal(JSON.parse(stdout).results[0].url, 'https://mikispor16.com/');
   assert.equal(stderr, '');
 });

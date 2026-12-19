@@ -58,15 +58,24 @@ try {
       throw new Error('Özel DNS ile DNS modu aynı anda seçilemez.');
     }
 
-    const scan = await find({
-      site,
-      dns: preferKablonet ? 'auto' : values.dns,
-      servers: values.server,
-      range: customRange ? [Number(values.from), Number(values.to)] : undefined,
-      domains: values.domain,
-      keepSearching: !scanMode,
-      onResult: scanMode || values.json ? undefined : (result) => printCurrentSite(result, site === 'all'),
-    });
+    const indicator = values.json ? undefined : startSearchIndicator();
+    let scan;
+    try {
+      scan = await find({
+        site,
+        dns: preferKablonet ? 'auto' : values.dns,
+        servers: values.server,
+        range: customRange ? [Number(values.from), Number(values.to)] : undefined,
+        domains: values.domain,
+        keepSearching: !scanMode,
+        onResult: scanMode || values.json ? undefined : (result) => {
+          indicator?.clear();
+          printCurrentSite(result, site === 'all');
+        },
+      });
+    } finally {
+      indicator?.stop();
+    }
 
     if (!values.json && preferKablonet && scan.fallbackReason) {
       console.error('Kablonet DNS yanıt vermedi. Sistem DNS’i kullanıldı.');
@@ -112,4 +121,45 @@ function terminalLink(url) {
   const start = '\x1b]8;;';
   const end = '\x1b\\';
   return start + url + end + label + start + end;
+}
+
+
+function startSearchIndicator() {
+  if (!process.stdout.isTTY || !process.stderr.isTTY || process.env.TERM === 'dumb') return;
+
+  const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
+  const muted = process.env.NO_COLOR ? '' : '\x1b[90m';
+  const reset = muted ? '\x1b[39m' : '';
+  let frame = 0;
+  let visible = false;
+
+  function draw() {
+    process.stderr.write('\r' + muted + frames[frame] + ' Aranıyor...' + reset);
+    frame = (frame + 1) % frames.length;
+    visible = true;
+  }
+
+  function clear() {
+    if (!visible) return;
+    process.stderr.write('\r\x1b[2K');
+    visible = false;
+  }
+
+  function stop() {
+    clearInterval(timer);
+    process.removeListener('SIGINT', interrupt);
+    clear();
+  }
+
+  function interrupt() {
+    stop();
+    process.exit(130);
+  }
+
+  const timer = setInterval(draw, 80);
+  timer.unref();
+  process.once('SIGINT', interrupt);
+  draw();
+
+  return { clear, stop };
 }

@@ -4,9 +4,10 @@ Dizipal ve Mikispor’un açılan güncel giriş adreslerini arar. Bir adresin s
 
 ## Komut satırı
 
-Node.js 22 veya üzeri gerekir. Proje klasöründe `npm install -g .` çalıştırdıktan sonra komutu her klasörden kullanabilirsiniz.
+Node.js 22 veya üzeri gerekir. Paketi npm üzerinden global olarak kurabilirsiniz.
 
 ```sh
+npm install -g dnsfind
 dnsfind
 dnsfind mikispor
 dnsfind dizipal
@@ -32,7 +33,7 @@ dnsfind mikispor --scan --json
 
 ## JavaScript
 
-Paketi projenize `npm install /projenin/tam/yolu/dnsfind` ile ekleyebilirsiniz.
+Paketi projenize `npm install dnsfind` ile ekleyebilirsiniz.
 
 ```js
 import { findCurrentSites, findSites } from 'dnsfind';

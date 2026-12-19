@@ -1,6 +1,6 @@
 {
   "name": "dnsfind",
-  "version": "0.2.4",
+  "version": "0.2.5",
   "description": "Dizipal ve Mikispor için güncel giriş adreslerini DNS ve HTTPS ile kontrol eder.",
   "type": "module",
   "engines": {

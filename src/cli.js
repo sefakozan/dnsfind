@@ -22,6 +22,12 @@ Kablonet yanıt vermezse sistem DNS’i kullanılır.
 Apple Terminal’de URL’yi açmak için ⌘ tuşuna basılı tutup çift tıklayın.`;
 
 const SITE_NAME_WIDTH = 8;
+const COLORS = {
+  bullet: ['90', '38;5;245'],
+  site: ['1', '1;38;5;183'],
+  warning: ['1;33', '1;38;5;179'],
+  error: ['1;31', '1;38;5;210'],
+};
 
 try {
   const { values, positionals } = parseArgs({
@@ -116,7 +122,7 @@ try {
     if (failed) process.exitCode = 1;
   }
 } catch (error) {
-  const prefix = isInteractive(process.stderr) ? style('Hata:', '1;31', process.stderr) + ' ' : '';
+  const prefix = isInteractive(process.stderr) ? style('Hata:', COLORS.error, process.stderr) + ' ' : '';
   console.error(prefix + error.message);
   process.exitCode = 1;
 }
@@ -128,27 +134,31 @@ function printCurrentSite({ site, url }, includeSite) {
     return;
   }
 
-  const name = style(site, '1;36', process.stdout);
-  const padding = ' '.repeat(Math.max(0, SITE_NAME_WIDTH - site.length) + 2);
-  console.log('- ' + name + padding + link);
+  const bullet = style('•', COLORS.bullet, process.stdout);
+  const displayName = site[0].toUpperCase() + site.slice(1);
+  const name = style(displayName, COLORS.site, process.stdout);
+  const padding = ' '.repeat(Math.max(0, SITE_NAME_WIDTH - displayName.length) + 2);
+  console.log('  ' + bullet + ' ' + name + padding + link);
 }
 
 function printWarnings(warnings) {
   if (!warnings.length) return;
 
   console.error();
-  const label = style('Uyarı:', '1;33', process.stderr);
-  for (const warning of warnings) console.error(label + ' ' + warning);
+  const label = style('Uyarı:', COLORS.warning, process.stderr);
+  for (const warning of warnings) console.error('  ' + label + ' ' + warning);
 }
 
 function isInteractive(stream) {
   return stream.isTTY && process.env.TERM !== 'dumb';
 }
 
-function style(text, sgr, stream) {
-  return isInteractive(stream) && !process.env.NO_COLOR
-    ? '\x1b[' + sgr + 'm' + text + '\x1b[0m'
-    : text;
+function style(text, [standard, indexed], stream) {
+  if (!isInteractive(stream) || process.env.NO_COLOR) return text;
+
+  const extended = /256color|direct/.test(process.env.TERM ?? '')
+    || /^(?:truecolor|24bit)$/.test(process.env.COLORTERM ?? '');
+  return '\x1b[' + (extended ? indexed : standard) + 'm' + text + '\x1b[0m';
 }
 
 function terminalLink(url) {

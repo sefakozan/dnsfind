@@ -19,7 +19,10 @@ const networkFixture = Buffer.from(`
   import { setTimeout as delay } from 'node:timers/promises';
 
   Resolver.prototype.resolve4 = async function (domain) {
-    if (domain === 'example.com' && this.getServers().includes('62.248.80.161')) {
+    const unavailable = process.env.DNSFIND_TEST_QUERY_FAILURE
+      ? domain !== 'example.com'
+      : domain === 'example.com';
+    if (unavailable && this.getServers().includes('62.248.80.161')) {
       throw Object.assign(new Error('DNS unavailable'), { code: 'ETIMEOUT' });
     }
     return ['192.0.2.20'];
@@ -118,7 +121,7 @@ test('keeps JSON output free of a search indicator in a terminal', () => {
   assert.equal(stderr, '');
 });
 
-test('shows an aligned terminal list and groups browser warnings below it', () => {
+test('shows an aligned terminal list without browser-check warnings', () => {
   const { stdout, stderr } = runWithFixture(['all', '--dns', 'system'], {
     DNSFIND_TEST_TTY: '1', DNSFIND_TEST_CHALLENGE: '1', TERM_PROGRAM: 'Apple_Terminal', NO_COLOR: '',
   });
@@ -128,18 +131,45 @@ test('shows an aligned terminal list and groups browser warnings below it', () =
     '  • Mikispor  https://mikispor16.com/',
   ]);
   assert.match(stdout, /\x1b\[1;92mDizipal\x1b\[0m/);
-  assert.match(stderr, /\n  \x1b\[1;38;5;179mUyarı:\x1b\[0m dizipal bağlantısı tarayıcı doğrulaması gerektiriyor\.\n$/);
+  const messages = stderr.replace(/\r(?:\x1b\[90m)?[\u2800-\u28ff] Aranıyor\.\.\.(?:\x1b\[39m)?|\r\x1b\[2K/gu, '');
+  assert.equal(messages, '');
 });
 
-test('uses red for terminal errors and respects NO_COLOR', () => {
-  const args = ['unknown-site', '--dns', 'system'];
-  const tty = { DNSFIND_TEST_TTY: '1', TERM_PROGRAM: 'Apple_Terminal' };
-  const colored = runWithFixture(args, { ...tty, NO_COLOR: '' }, 1);
-  const plain = runWithFixture(args, { ...tty, NO_COLOR: '1' }, 1);
+test('keeps browser-check details in JSON', () => {
+  const { stdout, stderr } = runWithFixture(['dizipal', '--dns', 'system', '--json'], {
+    DNSFIND_TEST_CHALLENGE: '1',
+  });
+  assert.equal(JSON.parse(stdout).results[0].status, 'browser-check');
+  assert.equal(stderr, '');
+});
 
-  assert.match(colored.stderr, /\x1b\[1;38;5;210mHata:\x1b\[0m Site adı/);
-  assert.match(plain.stderr, /Hata: Site adı/);
-  assert.doesNotMatch(plain.stderr, /\x1b\[[\d;]+m/);
+test('reports invalid input through the exit code and opt-in JSON only', () => {
+  const args = ['unknown-site', '--dns', 'system'];
+  const plain = runWithFixture(args, { DNSFIND_TEST_TTY: '1' }, 1);
+  assert.equal(plain.stdout, '');
+  assert.doesNotMatch(plain.stderr, /Site adı|Hata|Uyarı/);
+
+  const json = runWithFixture([...args, '--json'], {}, 1);
+  assert.match(JSON.parse(json.stdout).error.message, /Site adı/);
+  assert.equal(json.stderr, '');
+});
+
+test('prints only matching rows in scan mode', () => {
+  const { stdout, stderr } = runWithFixture(['mikispor', '--from', '16', '--to', '16', '--dns', 'system']);
+  assert.match(stdout, /^mikispor\tmikispor16\.com\t192\.0\.2\.20/m);
+  assert.equal(stderr, '');
+});
+
+test('recovers from a candidate DNS error after the Kablonet probe succeeds', () => {
+  const { stdout, stderr } = runWithFixture(['mikispor', '--dns', 'auto', '--json'], {
+    DNSFIND_TEST_QUERY_FAILURE: '1',
+  });
+  const scan = JSON.parse(stdout);
+  assert.equal(scan.source, 'kablonet');
+  assert.equal(scan.results[0].source, 'system');
+  assert.equal(scan.results[0].fallbackReason, 'ETIMEOUT');
+  assert.equal(scan.results[0].url, 'https://mikispor16.com/');
+  assert.equal(stderr, '');
 });
 
 test('uses the bright-green fallback on a terminal with standard colors', () => {

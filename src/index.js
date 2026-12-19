@@ -42,18 +42,18 @@ export async function findSites({
   const candidates = sites.flatMap((name) =>
     buildCandidates(name, range ?? SITES[name].range, domains),
   );
-  const { resolver, source, fallbackReason } = await selectResolver(dns, servers);
+  const connection = await selectResolver(dns, servers);
   const results = new Array(candidates.length);
   let next = 0;
 
   await Promise.all(Array.from({ length: Math.min(WORKERS, candidates.length) }, async () => {
     while (next < candidates.length) {
       const index = next++;
-      results[index] = await checkCandidate(resolver, candidates[index]);
+      results[index] = await checkCandidate(connection, candidates[index]);
     }
   }));
 
-  return { source, servers: resolver.getServers(), fallbackReason, results };
+  return { source: connection.source, servers: connection.resolver.getServers(), fallbackReason: connection.fallbackReason, results };
 }
 
 export async function findCurrentSites({
@@ -64,14 +64,14 @@ export async function findCurrentSites({
   onResult,
 } = {}) {
   const sites = selectSites(site);
-  const { resolver, source, fallbackReason } = await selectResolver(dns, servers);
+  const connection = await selectResolver(dns, servers);
   const results = await Promise.all(sites.map(async (name) => {
-    const result = await findCurrentSite(resolver, name, keepSearching);
+    const result = await findCurrentSite(connection, name, keepSearching);
     onResult?.(result);
     return result;
   }));
 
-  return { source, servers: resolver.getServers(), fallbackReason, results };
+  return { source: connection.source, servers: connection.resolver.getServers(), fallbackReason: connection.fallbackReason, results };
 }
 
 function selectSites(site) {
@@ -81,13 +81,13 @@ function selectSites(site) {
   throw new Error('Site adı ' + names.join(', ') + ' veya all olmalı.');
 }
 
-async function findCurrentSite(resolver, site, keepSearching) {
+async function findCurrentSite(connection, site, keepSearching) {
   const { entryPoints, lastKnown, title } = SITES[site];
   const hostname = new RegExp('^(?:www[.])?' + site + '([0-9]{0,12})[.][a-z][a-z0-9-]{1,62}$');
   const start = await lastKnownNumber(site, lastKnown);
 
   for (let from = start; ; from += FALLBACK_COUNT) {
-    const redirect = await checkEntryPoints(resolver, site, entryPoints, hostname, title);
+    const redirect = await checkEntryPoints(connection, site, entryPoints, hostname, title);
     if (redirect.url) {
       if (redirect.status === 'resolved') {
         await rememberNumber(site, start, Number(hostname.exec(redirect.domain)[1]));
@@ -96,7 +96,7 @@ async function findCurrentSite(resolver, site, keepSearching) {
     }
 
     const to = from + FALLBACK_COUNT - 1;
-    const best = await scanForCurrentSite(resolver, site, hostname, title, from, to);
+    const best = await scanForCurrentSite(connection, site, hostname, title, from, to);
     if (best) {
       await rememberNumber(site, start, best.number);
       return { ...best.result, scannedRange: [start, to] };
@@ -107,14 +107,14 @@ async function findCurrentSite(resolver, site, keepSearching) {
   }
 }
 
-async function checkEntryPoints(resolver, site, entryPoints, hostname, title) {
+async function checkEntryPoints(connection, site, entryPoints, hostname, title) {
   let fallback = { site, status: 'not-found' };
 
   for (const entryPoint of entryPoints) {
     const target = await openSite(entryPoint, { hostname, title, requireRedirect: true });
     if (!target) continue;
 
-    const candidate = await checkCandidate(resolver, { site, domain: target.domain });
+    const candidate = await checkCandidate(connection, { site, domain: target.domain });
     const result = { ...candidate, entryPoint, httpStatus: target.httpStatus };
     if (result.status === 'resolved') {
       const status = target.browserCheck ? 'browser-check' : 'resolved';
@@ -128,12 +128,12 @@ async function checkEntryPoints(resolver, site, entryPoints, hostname, title) {
   return fallback;
 }
 
-async function scanForCurrentSite(resolver, site, hostname, title, from, to) {
+async function scanForCurrentSite(connection, site, hostname, title, from, to) {
   let best;
   let newest = from - 1;
   for (let number = from; number <= to; number++) {
     const domain = site + number + '.com';
-    const candidate = await checkCandidate(resolver, { site, domain });
+    const candidate = await checkCandidate(connection, { site, domain });
     if (candidate.status !== 'resolved') continue;
 
     const entryPoint = 'https://' + domain + '/';
@@ -145,7 +145,7 @@ async function scanForCurrentSite(resolver, site, hostname, title, from, to) {
 
     const verified = target.domain === domain
       ? candidate
-      : await checkCandidate(resolver, { site, domain: target.domain });
+      : await checkCandidate(connection, { site, domain: target.domain });
     if (verified.status !== 'resolved') continue;
 
     newest = targetNumber;
@@ -194,7 +194,7 @@ async function selectResolver(mode, servers) {
   const resolver = createResolver(KABLONET_SERVERS);
   try {
     await resolver.resolve4('example.com');
-    return { resolver, source: 'kablonet' };
+    return { resolver, source: 'kablonet', alternate: mode === 'auto' ? createResolver() : undefined };
   } catch (error) {
     if (mode === 'kablonet') {
       throw new Error('Kablonet DNS kontrolü başarısız (' + error.code + ').', { cause: error });
@@ -214,7 +214,21 @@ async function queryAddress(lookup) {
   }
 }
 
-async function checkCandidate(resolver, candidate) {
+async function checkCandidate({ resolver, alternate }, candidate) {
+  const result = await queryCandidate(resolver, candidate);
+  if (!alternate || result.status !== 'error') return result;
+
+  const retried = await queryCandidate(alternate, candidate);
+  if (retried.status === 'error') return result;
+
+  return {
+    ...retried,
+    source: 'system',
+    fallbackReason: result.errors.A ?? result.errors.AAAA,
+  };
+}
+
+async function queryCandidate(resolver, candidate) {
   const { domain } = candidate;
   const [ipv4, ipv6] = await Promise.all([
     queryAddress(() => resolver.resolve4(domain)),

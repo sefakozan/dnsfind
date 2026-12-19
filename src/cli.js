@@ -25,9 +25,9 @@ const SITE_NAME_WIDTH = 8;
 const COLORS = {
   bullet: { standard: '90', indexed: '38;5;245' },
   site: { standard: '1;92', trueColor: '1;38;2;105;240;136' },
-  warning: { standard: '1;33', indexed: '1;38;5;179' },
-  error: { standard: '1;31', indexed: '1;38;5;210' },
 };
+
+let jsonOutput = process.argv.includes('--json', 2);
 
 try {
   const { values, positionals } = parseArgs({
@@ -44,6 +44,8 @@ try {
       help: { type: 'boolean', short: 'h' },
     },
   });
+
+  jsonOutput = Boolean(values.json);
 
   if (values.version) {
     console.log(manifest.version);
@@ -65,12 +67,7 @@ try {
     }
 
     const interactive = isInteractive(process.stdout);
-    const warnings = [];
-    const reportWarning = (message) => {
-      if (interactive) warnings.push(message);
-      else console.error(message);
-    };
-    const indicator = values.json ? undefined : startSearchIndicator(() => printWarnings(warnings));
+    const indicator = jsonOutput ? undefined : startSearchIndicator();
     let printedResult = false;
     let scan;
     try {
@@ -81,40 +78,27 @@ try {
         range: customRange ? [Number(values.from), Number(values.to)] : undefined,
         domains: values.domain,
         keepSearching: !scanMode,
-        onResult: scanMode || values.json ? undefined : (result) => {
+        onResult: scanMode || jsonOutput ? undefined : (result) => {
           if (!result.url) return;
 
           indicator?.clear();
           if (interactive && !printedResult) console.log();
           printCurrentSite(result, site === 'all');
           printedResult = true;
-          if (result.status === 'browser-check') {
-            reportWarning(result.site + ' bağlantısı tarayıcı doğrulaması gerektiriyor.');
-          }
         },
       });
     } finally {
       indicator?.stop();
     }
 
-    if (!values.json && preferKablonet && scan.fallbackReason) {
-      reportWarning('Kablonet DNS yanıt vermedi. Sistem DNS’i kullanıldı.');
-    }
-
-    if (values.json) {
+    if (jsonOutput) {
       console.log(JSON.stringify(scan, null, 2));
     } else if (scanMode) {
-      console.error('Kullanılan DNS: ' + scan.source + ' (' + scan.servers.join(', ') + ')');
       const resolved = scan.results.filter((result) => result.status === 'resolved');
       for (const { site, domain, ipv4, ipv6 } of resolved) {
         console.log([site, domain, [...ipv4, ...ipv6].join(', ')].join('\t'));
       }
-      console.error(resolved.length + '/' + scan.results.length + ' adayın adres kaydı bulundu.');
-      const errors = scan.results.filter((result) => result.errors).length;
-      if (errors) console.error(errors + ' adayda DNS sorgu hatası var. Ayrıntılar için --json kullanın.');
     }
-
-    printWarnings(warnings);
 
     const failed = scanMode
       ? scan.results.every(({ status }) => status === 'error')
@@ -122,8 +106,9 @@ try {
     if (failed) process.exitCode = 1;
   }
 } catch (error) {
-  const prefix = isInteractive(process.stderr) ? style('Hata:', COLORS.error, process.stderr) + ' ' : '';
-  console.error(prefix + error.message);
+  if (jsonOutput) {
+    console.log(JSON.stringify({ results: [], error: { code: error.code, message: error.message } }, null, 2));
+  }
   process.exitCode = 1;
 }
 
@@ -139,14 +124,6 @@ function printCurrentSite({ site, url }, includeSite) {
   const name = style(displayName, COLORS.site, process.stdout);
   const padding = ' '.repeat(Math.max(0, SITE_NAME_WIDTH - displayName.length) + 2);
   console.log('  ' + bullet + ' ' + name + padding + link);
-}
-
-function printWarnings(warnings) {
-  if (!warnings.length) return;
-
-  console.error();
-  const label = style('Uyarı:', COLORS.warning, process.stderr);
-  for (const warning of warnings) console.error('  ' + label + ' ' + warning);
 }
 
 function isInteractive(stream) {
@@ -174,7 +151,7 @@ function terminalLink(url) {
   return start + url + end + label + start + end;
 }
 
-function startSearchIndicator(onInterrupt) {
+function startSearchIndicator() {
   if (!isInteractive(process.stdout) || !isInteractive(process.stderr)) return;
 
   const frames = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'];
@@ -203,7 +180,6 @@ function startSearchIndicator(onInterrupt) {
 
   function interrupt() {
     stop();
-    onInterrupt();
     process.exit(130);
   }
 

@@ -21,7 +21,7 @@ dnsfind mikispor
 dnsfind mikispor --json
 ```
 
-`dnsfind all` kayıtlı tüm siteleri arar. Site adı verirseniz arama o siteyle sınırlanır. `dnsfind` kullanım yardımını gösterir. Devam eden aramayı `Ctrl+C` ile durdurabilirsiniz.
+`dnsfind all` kayıtlı tüm siteleri arar. Site adı verirseniz arama o siteyle sınırlanır. Terminalde bulunan adresler listelenir. Yardım için `dnsfind`, DNS ve bağlantı ayrıntıları için `--json` kullanın. Devam eden aramayı `Ctrl+C` ile durdurabilirsiniz.
 
 ## JavaScript kütüphanesi
 

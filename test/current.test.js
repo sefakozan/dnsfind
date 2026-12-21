@@ -25,7 +25,7 @@ afterEach(async () => {
 });
 
 function page(title, options = {}) {
-  return new Response('<html><head><title>' + title + '</title></head></html>', {
+  return () => new Response('<html><head><title>' + title + '</title></head></html>', {
     ...options,
     headers: { 'content-type': 'text/html; charset=utf-8', ...options.headers },
   });
@@ -40,7 +40,9 @@ function mockRequests(t, responses) {
   t.mock.method(globalThis, 'fetch', async (url, options) => {
     assert.equal(options.redirect, 'manual');
     requested.push(url.href);
-    return responses.get(url.href) ?? new Response(null, { status: 404 });
+    const response = responses.get(url.href);
+    if (typeof response === 'function') return response();
+    return response ?? new Response(null, { status: 404 });
   });
   return requested;
 }
@@ -75,8 +77,10 @@ test('finds one current address for each registered site', async (t) => {
     ['dizipal', dizipal, 200],
     ['mikispor', mikispor, 200],
   ]);
-  assert.equal(lookup.mock.callCount(), 2);
-  assert.ok(results.every(({ method }) => method === 'redirect'));
+  assert.deepEqual(lookup.mock.calls.map(({ arguments: [domain] }) => domain).sort(), [
+    'dizipal1607.com', 'dizipal1608.com', 'mikispor16.com', 'mikispor17.com',
+  ]);
+  assert.ok(results.every(({ method }) => method === 'number-scan'));
 });
 
 test('checks only the selected service and requires a DNS address', async (t) => {
@@ -143,7 +147,7 @@ test('increments from the last known address and saves the newest site that open
 
   const { results } = await findCurrentSites({ site: 'dizipal', dns: 'system' });
 
-  assert.deepEqual(results[0].scannedRange, [1607, 1626]);
+  assert.deepEqual(results[0].scannedRange, [1607, 1616]);
   assert.equal(results[0].url, newest);
   assert.equal(results[0].method, 'number-scan');
   assert.deepEqual(lookup.mock.calls.slice(0, 4).map(({ arguments: [domain] }) => domain), [
@@ -152,7 +156,8 @@ test('increments from the last known address and saves the newest site that open
   assert.deepEqual(requested.slice(-5), [blocked, older, newest, parked, softBlock]);
 
   const next = await findCurrentSites({ site: 'dizipal', dns: 'system' });
-  assert.deepEqual(next.results[0].scannedRange, [1611, 1630]);
+  assert.deepEqual(next.results[0].scannedRange, [1611, 1612]);
+  assert.equal(next.results[0].url, newest);
 });
 
 test('returns the trusted redirect target as a browser-check result', async (t) => {
@@ -191,5 +196,58 @@ test('keeps scanning past the initial range and reports each site as it is found
 
   assert.deepEqual(found, ['mikispor', 'dizipal']);
   assert.equal(results[0].url, dizipal);
-  assert.deepEqual(results[0].scannedRange, [1607, 1646]);
+  assert.deepEqual(results[0].scannedRange, [1607, 1632]);
+});
+
+test('skips a bad certificate, retries a reset once and accepts only an explicit browser challenge', async (t) => {
+  const lookup = mockDns(t, new Set(['dizipal1607.com', 'dizipal1608.com']));
+  const requests = [];
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    requests.push(url.hostname);
+    if (url.hostname === 'dizipal1607.com') {
+      throw new TypeError('fetch failed', { cause: { code: 'DEPTH_ZERO_SELF_SIGNED_CERT' } });
+    }
+    if (requests.filter((host) => host === 'dizipal1608.com').length === 1) {
+      throw new TypeError('fetch failed', { cause: { code: 'ECONNRESET' } });
+    }
+    return new Response(null, { status: 403, headers: { 'cf-mitigated': 'challenge' } });
+  });
+
+  const { results: [match] } = await findCurrentSites({ site: 'dizipal', dns: 'system' });
+  assert.equal(match.status, 'browser-check');
+  assert.equal(match.url, 'https://dizipal1608.com/');
+  assert.equal(lookup.mock.callCount(), 2);
+  assert.deepEqual(requests, ['dizipal1607.com', 'dizipal1608.com', 'dizipal1608.com']);
+});
+
+test('does not save a DNS record with a generic 403 or a parked page', async (t) => {
+  mockDns(t, new Set(['dizipal1607.com', 'dizipal1608.com']));
+  mockRequests(t, new Map([
+    ['https://dizipal1607.com/', page('Domain for sale')],
+    ['https://dizipal1608.com/', page('Dizipal', { status: 403 })],
+  ]));
+  const options = { site: 'dizipal', dns: 'system' };
+  const { results: [miss] } = await findCurrentSites(options);
+  assert.equal(miss.url, undefined);
+  const { results: [next] } = await findCurrentSites(options);
+  assert.equal(next.scannedRange[0], 1607);
+});
+
+test('a shared deadline stops pending HTTPS checks and prevents further DNS batches', async (t) => {
+  const lookup = mockDns(t, new Set(['dizipal1607.com', 'dizipal1608.com']));
+  const deadline = new AbortController();
+  const timeout = AbortSignal.timeout;
+  t.mock.method(AbortSignal, 'timeout', (ms) => ms === 10000 ? deadline.signal : timeout(ms));
+  t.mock.method(globalThis, 'fetch', async (url, { signal }) => {
+    queueMicrotask(() => deadline.abort());
+    return new Promise((resolve, reject) => {
+      signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    });
+  });
+  const { results: [miss] } = await findCurrentSites({
+    site: 'dizipal', dns: 'system', keepSearching: true,
+  });
+  assert.equal(miss.status, 'timeout');
+  assert.equal(lookup.mock.callCount(), 2);
+  assert.equal(miss.url, undefined);
 });

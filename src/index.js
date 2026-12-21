@@ -1,5 +1,4 @@
 import { Resolver } from 'node:dns/promises';
-import { setTimeout as delay } from 'node:timers/promises';
 import { lastKnownNumber, rememberNumber } from './cache.js';
 import { openSite } from './redirect.js';
 
@@ -25,6 +24,8 @@ const SITES = {
 const NO_RECORD = new Set(['ENODATA', 'ENOTFOUND']);
 const WORKERS = 8;
 const FALLBACK_COUNT = 20;
+const SEARCH_TIMEOUT_MS = 10_000;
+const PROBE_TIMEOUT_MS = 500;
 const HOSTNAME = /^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/i;
 
 export async function findSites({
@@ -64,14 +65,24 @@ export async function findCurrentSites({
   onResult,
 } = {}) {
   const sites = selectSites(site);
-  const connection = await selectResolver(dns, servers);
-  const results = await Promise.all(sites.map(async (name) => {
-    const result = await findCurrentSite(connection, name, keepSearching);
-    onResult?.(result);
-    return result;
-  }));
+  const signal = AbortSignal.timeout(SEARCH_TIMEOUT_MS);
+  const connection = { ...await selectResolver(dns, servers), signal };
+  const cancel = () => {
+    connection.resolver.cancel();
+    connection.alternate?.cancel();
+  };
+  signal.addEventListener('abort', cancel, { once: true });
+  try {
+    const results = await Promise.all(sites.map(async (name) => {
+      const result = await findCurrentSite(connection, name, keepSearching);
+      onResult?.(result);
+      return result;
+    }));
 
-  return { source: connection.source, servers: connection.resolver.getServers(), fallbackReason: connection.fallbackReason, results };
+    return { source: connection.source, servers: connection.resolver.getServers(), fallbackReason: connection.fallbackReason, results };
+  } finally {
+    signal.removeEventListener('abort', cancel);
+  }
 }
 
 function selectSites(site) {
@@ -82,76 +93,80 @@ function selectSites(site) {
 }
 
 async function findCurrentSite(connection, site, keepSearching) {
+  const { signal } = connection;
   const { entryPoints, lastKnown, title } = SITES[site];
   const hostname = new RegExp('^(?:www[.])?' + site + '([0-9]{0,12})[.][a-z][a-z0-9-]{1,62}$');
   const start = await lastKnownNumber(site, lastKnown);
+  const limit = start + (keepSearching ? 2 : 1) * FALLBACK_COUNT - 1;
+  let end = start - 1;
+  let best;
+  let failure = { site, status: 'not-found' };
 
-  for (let from = start; ; from += FALLBACK_COUNT) {
-    const redirect = await checkEntryPoints(connection, site, entryPoints, hostname, title);
-    if (redirect.url) {
-      if (redirect.status === 'resolved') {
-        await rememberNumber(site, start, Number(hostname.exec(redirect.domain)[1]));
+  // Check the saved address and its successor together, before trying old links.
+  // Only widen the search if neither works or the bundled seed is still unverified.
+  while (end < limit && !signal.aborted) {
+    const from = end + 1;
+    end = from === start ? start + 1 : Math.min(from + WORKERS - 1, limit);
+    const checks = [];
+    for (let number = from; number <= end; number++) {
+      const domain = site + number + '.com';
+      checks.push(checkSite('https://' + domain + '/', domain));
+    }
+    for (const match of await Promise.all(checks)) {
+      if (!match) continue;
+      if (!best || (match.status === 'resolved' && best.status !== 'resolved')
+        || (match.status === best.status && match.number > best.number)) {
+        best = match;
       }
-      return redirect;
     }
-
-    const to = from + FALLBACK_COUNT - 1;
-    const best = await scanForCurrentSite(connection, site, hostname, title, from, to);
-    if (best) {
-      await rememberNumber(site, start, best.number);
-      return { ...best.result, scannedRange: [start, to] };
+    if (best && (best.status === 'resolved' || best.number > lastKnown)) {
+      return finish(best);
     }
-    if (!keepSearching) return { ...redirect, scannedRange: [start, to] };
-
-    await delay(2000);
   }
-}
-
-async function checkEntryPoints(connection, site, entryPoints, hostname, title) {
-  let fallback = { site, status: 'not-found' };
 
   for (const entryPoint of entryPoints) {
-    const target = await openSite(entryPoint, { hostname, title, requireRedirect: true });
-    if (!target) continue;
+    if (signal.aborted) break;
+    const match = await checkSite(entryPoint);
+    if (match?.status === 'resolved') return finish(match);
+    if (match && (!best || match.number > best.number)) best = match;
+  }
 
-    const candidate = await checkCandidate(connection, { site, domain: target.domain });
-    const result = { ...candidate, entryPoint, httpStatus: target.httpStatus };
-    if (result.status === 'resolved') {
-      const status = target.browserCheck ? 'browser-check' : 'resolved';
-      const match = { ...result, status, method: 'redirect', url: target.url };
-      if (status === 'resolved') return match;
-      if (fallback.status !== 'browser-check') fallback = match;
-    } else if (fallback.status === 'not-found') {
-      fallback = result;
+  if (best) return finish(best);
+  return { ...failure, scannedRange: [start, end], ...(signal.aborted && { status: 'timeout' }) };
+
+  async function finish({ number, ...result }) {
+    await rememberNumber(site, start, number);
+    return { ...result, scannedRange: [start, end] };
+  }
+
+  async function checkSite(entryPoint, domain) {
+    let candidate;
+    if (domain) {
+      candidate = await checkCandidate(connection, { site, domain });
+      if (candidate.status !== 'resolved' || signal.aborted) return;
     }
+
+    const target = await openSite(entryPoint, {
+      hostname, title, requireRedirect: !domain, signal,
+      retry: Boolean(domain) && end === start + 1,
+    });
+    if (!target || signal.aborted) return;
+    const number = Number(hostname.exec(target.domain)[1]);
+    if (number && number < start) return;
+
+    if (target.domain !== domain) {
+      candidate = await checkCandidate(connection, { site, domain: target.domain });
+      if (candidate.status !== 'resolved') {
+        if (!domain) failure = { ...candidate, entryPoint, httpStatus: target.httpStatus };
+        return;
+      }
+    }
+    return {
+      ...candidate, number, entryPoint, url: target.url, httpStatus: target.httpStatus,
+      status: target.browserCheck ? 'browser-check' : 'resolved',
+      method: domain ? 'number-scan' : 'redirect',
+    };
   }
-  return fallback;
-}
-
-async function scanForCurrentSite(connection, site, hostname, title, from, to) {
-  let best;
-  let newest = from - 1;
-  for (let number = from; number <= to; number++) {
-    const domain = site + number + '.com';
-    const candidate = await checkCandidate(connection, { site, domain });
-    if (candidate.status !== 'resolved') continue;
-
-    const entryPoint = 'https://' + domain + '/';
-    const target = await openSite(entryPoint, { hostname, title });
-    if (!target) continue;
-
-    const targetNumber = Number(hostname.exec(target.domain)[1]) || number;
-    if (targetNumber <= newest) continue;
-
-    const verified = target.domain === domain
-      ? candidate
-      : await checkCandidate(connection, { site, domain: target.domain });
-    if (verified.status !== 'resolved') continue;
-
-    newest = targetNumber;
-    best = { ...verified, entryPoint, url: target.url, httpStatus: target.httpStatus, method: 'number-scan' };
-  }
-  if (best) return { result: best, number: newest };
 }
 
 function buildCandidates(site, range, extraDomains) {
@@ -192,6 +207,8 @@ async function selectResolver(mode, servers) {
   if (mode === 'system') return { resolver: createResolver(), source: 'system' };
 
   const resolver = createResolver(KABLONET_SERVERS);
+  // Resolver timeouts apply per DNS server. Limit the whole auto-detection probe.
+  const timer = mode === 'auto' ? setTimeout(() => resolver.cancel(), PROBE_TIMEOUT_MS) : undefined;
   try {
     await resolver.resolve4('example.com');
     return { resolver, source: 'kablonet', alternate: mode === 'auto' ? createResolver() : undefined };
@@ -199,7 +216,10 @@ async function selectResolver(mode, servers) {
     if (mode === 'kablonet') {
       throw new Error('Kablonet DNS kontrolü başarısız (' + error.code + ').', { cause: error });
     }
-    return { resolver: createResolver(), source: 'system', fallbackReason: error.code };
+    const fallbackReason = error.code === 'ECANCELLED' ? 'ETIMEOUT' : error.code;
+    return { resolver: createResolver(), source: 'system', fallbackReason };
+  } finally {
+    clearTimeout(timer);
   }
 }
 
@@ -214,9 +234,9 @@ async function queryAddress(lookup) {
   }
 }
 
-async function checkCandidate({ resolver, alternate }, candidate) {
+async function checkCandidate({ resolver, alternate, signal }, candidate) {
   const result = await queryCandidate(resolver, candidate);
-  if (!alternate || result.status !== 'error') return result;
+  if (!alternate || signal?.aborted || result.status !== 'error') return result;
 
   const retried = await queryCandidate(alternate, candidate);
   if (retried.status === 'error') return result;

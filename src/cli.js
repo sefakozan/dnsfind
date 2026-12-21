@@ -114,6 +114,13 @@ try {
   process.exitCode = 1;
 }
 
+// A cancelled fetch may leave a replacement socket connecting in Node's pool.
+// Flush both streams before exiting, including Windows terminals and pipes.
+await Promise.all([process.stdout, process.stderr].map((stream) =>
+  new Promise((resolve) => stream.write('', resolve)),
+));
+process.exit(process.exitCode ?? 0);
+
 function printCurrentSite({ site, url }, includeSite) {
   const link = terminalLink(url);
   if (!isInteractive(process.stdout)) {

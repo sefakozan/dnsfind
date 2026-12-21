@@ -1,20 +1,24 @@
 const REDIRECT_STATUSES = new Set([301, 302, 303, 307, 308]);
 const MAX_REDIRECTS = 8;
+const TRANSIENT_ERRORS = new Set(['ECONNRESET', 'ETIMEDOUT', 'EAI_AGAIN', 'UND_ERR_SOCKET']);
 const MAX_HTML_BYTES = 32 * 1024;
 const PAGE_TITLE = /<title\b[^>]*>([^<]+)<\/title\s*>/i;
 const BLOCKED_TITLE = /just a moment|access denied|request blocked|domain (?:is )?for sale|captcha/i;
 
-export async function openSite(entryPoint, { hostname, title, requireRedirect = false }) {
+export async function openSite(entryPoint, options) {
+  const { hostname, title, requireRedirect = false, signal, retry } = options;
   const entry = new URL(entryPoint);
   let url = entry;
   const seen = new Set();
+  const timeout = AbortSignal.timeout(2500);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
 
   try {
     while (seen.size <= MAX_REDIRECTS && !seen.has(url.href)) {
       seen.add(url.href);
       const response = await fetch(url, {
         redirect: 'manual',
-        signal: AbortSignal.timeout(2500),
+        signal: requestSignal,
       });
 
       if (!REDIRECT_STATUSES.has(response.status)) {
@@ -22,7 +26,7 @@ export async function openSite(entryPoint, { hostname, title, requireRedirect = 
         const isRedirectTarget = url.hostname !== entry.hostname;
         const isChallenge = response.headers.get('cf-mitigated') === 'challenge';
         const target = { domain: url.hostname, url: url.href, httpStatus: response.status };
-        if (isChallenge && requireRedirect && isSite && isRedirectTarget) {
+        if (isChallenge && isSite && (!requireRedirect || isRedirectTarget)) {
           await response.body?.cancel();
           return { ...target, browserCheck: true };
         }
@@ -53,8 +57,10 @@ export async function openSite(entryPoint, { hostname, title, requireRedirect = 
       next.hash = '';
       url = next;
     }
-  } catch {
-    // A failed request leaves the next source or candidate available.
+  } catch (error) {
+    if (retry && !signal?.aborted && (timeout.aborted || TRANSIENT_ERRORS.has(error.cause?.code))) {
+      return openSite(entryPoint, { ...options, retry: false });
+    }
   }
 }
 

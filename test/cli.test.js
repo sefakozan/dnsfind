@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import test from 'node:test';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import test, { beforeEach, afterEach } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import manifest from '../package.json' with { type: 'json' };
+
+let cacheHome;
+beforeEach(() => { cacheHome = mkdtempSync(join(tmpdir(), 'dnsfind-cli-')); });
+afterEach(() => rmSync(cacheHome, { recursive: true, force: true }));
 
 test('prints the package version for --version and -v', () => {
   const cli = fileURLToPath(new URL('../src/cli.js', import.meta.url));
@@ -25,14 +32,19 @@ const networkFixture = Buffer.from(`
     if (unavailable && this.getServers().includes('62.248.80.161')) {
       throw Object.assign(new Error('DNS unavailable'), { code: 'ETIMEOUT' });
     }
+    const current = process.env.DNSFIND_TEST_CURRENT ?? 'dizipal1607.com';
+    if (!['example.com', current, 'mikispor16.com'].includes(domain)) {
+      throw Object.assign(new Error('No address'), { code: 'ENOTFOUND' });
+    }
     return ['192.0.2.20'];
   };
   Resolver.prototype.resolve6 = async () => {
     throw Object.assign(new Error('No IPv6 record'), { code: 'ENODATA' });
   };
 
+  if (process.env.DNSFIND_TEST_LINGER) setInterval(() => {}, 10000);
   globalThis.fetch = async (url) => {
-    if (process.env.DNSFIND_TEST_SLOW) await delay(120);
+    if (process.env.DNSFIND_TEST_SLOW) await delay(160);
     const redirects = {
       't.ly': 'https://dizipal1607.com/',
       'zupi.cc': 'https://mikispor16.com/',
@@ -40,7 +52,7 @@ const networkFixture = Buffer.from(`
     if (Object.hasOwn(redirects, url.hostname)) {
       return new Response(null, { status: 302, headers: { location: redirects[url.hostname] } });
     }
-    if (process.env.DNSFIND_TEST_CHALLENGE && url.hostname === 'dizipal1607.com') {
+    if (process.env.DNSFIND_TEST_CHALLENGE && url.hostname.startsWith('dizipal')) {
       return new Response(null, { status: 403, headers: { 'cf-mitigated': 'challenge' } });
     }
     return new Response(
@@ -65,7 +77,7 @@ function runWithFixture(args, env = {}, exitCode = 0) {
       fileURLToPath(new URL('../src/cli.js', import.meta.url)), ...args],
     {
       encoding: 'utf8',
-      env: { ...process.env, TERM: 'xterm-256color', ...env },
+      env: { ...process.env, XDG_CACHE_HOME: cacheHome, TERM: 'xterm-256color', ...env },
       timeout: 5000,
     },
   );
@@ -188,4 +200,32 @@ test('uses the ytsave progress green on a true-color terminal', () => {
     DNSFIND_TEST_TTY: '1', DNSFIND_TEST_TRUECOLOR: '1', TERM_PROGRAM: 'iTerm.app', NO_COLOR: '',
   });
   assert.match(stdout, /\x1b\[1;38;2;105;240;136mMikispor\x1b\[0m/);
+});
+
+test('resumes from a new browser-check address across CLI processes', () => {
+  const args = ['dizipal', '--dns', 'system', '--json'];
+  const first = runWithFixture(args, {
+    DNSFIND_TEST_CURRENT: 'dizipal1608.com', DNSFIND_TEST_CHALLENGE: '1', DNSFIND_TEST_LINGER: '1',
+  });
+  const [match] = JSON.parse(first.stdout).results;
+  assert.equal(match.status, 'browser-check');
+  assert.equal(match.url, 'https://dizipal1608.com/');
+  assert.deepEqual(match.scannedRange, [1607, 1608]);
+
+  const second = runWithFixture(args, { DNSFIND_TEST_CURRENT: 'dizipal1609.com' });
+  const [next] = JSON.parse(second.stdout).results;
+  assert.equal(next.url, 'https://dizipal1609.com/');
+  assert.deepEqual(next.scannedRange, [1608, 1609]);
+
+  const third = runWithFixture(args, { DNSFIND_TEST_CURRENT: 'dizipal1609.com' });
+  assert.deepEqual(JSON.parse(third.stdout).results[0].scannedRange, [1609, 1610]);
+});
+
+test('stops after a bounded search when no candidate resolves', () => {
+  const result = runWithFixture(['dizipal', '--dns', 'system', '--json'], {
+    DNSFIND_TEST_CURRENT: 'none',
+  }, 1);
+  const [miss] = JSON.parse(result.stdout).results;
+  assert.equal(miss.url, undefined);
+  assert.deepEqual(miss.scannedRange, [1607, 1646]);
 });

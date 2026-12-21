@@ -1,18 +1,15 @@
 import { appendFile, mkdir, readFile } from 'node:fs/promises';
 import { homedir } from 'node:os';
-import { isAbsolute, join } from 'node:path';
+import { join, posix, win32 } from 'node:path';
 
-function cacheDirectory() {
-  const configured = process.env.XDG_CACHE_HOME ?? '';
-  if (isAbsolute(configured)) return join(configured, 'dnsfind');
-
-  if (process.platform === 'darwin') return join(homedir(), 'Library', 'Caches', 'dnsfind');
-
-  const localAppData = process.env.LOCALAPPDATA ?? '';
-  if (process.platform === 'win32' && isAbsolute(localAppData)) {
-    return join(localAppData, 'dnsfind');
+export function cacheDirectory(platform = process.platform, env = process.env, home = homedir()) {
+  const path = platform === 'win32' ? win32 : posix;
+  if (path.isAbsolute(env.XDG_CACHE_HOME ?? '')) return path.join(env.XDG_CACHE_HOME, 'dnsfind');
+  if (platform === 'darwin') return path.join(home, 'Library', 'Caches', 'dnsfind');
+  if (platform === 'win32' && path.isAbsolute(env.LOCALAPPDATA ?? '')) {
+    return path.join(env.LOCALAPPDATA, 'dnsfind');
   }
-  return join(homedir(), '.cache', 'dnsfind');
+  return path.join(home, '.cache', 'dnsfind');
 }
 
 export async function lastKnownNumber(site, initial) {

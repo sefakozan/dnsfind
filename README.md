@@ -1,3 +1,7 @@
+<p align="right">
+<a href="https://www.npmjs.com/package/dnsfind"><img src="https://nodei.co/npm/dnsfind.svg?data=d" alt="dnsfind on npm"></a>
+</p>
+
 # dnsfind
 
 Dizipal ve Mikispor’un güncel adreslerini terminalden bulun. `dnsfind`, DNS kayıtlarını ve HTTPS yönlendirmelerini kontrol eder. Giriş bağlantısından adres bulamazsa numaralı alan adlarını tarar.

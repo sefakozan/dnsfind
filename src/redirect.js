@@ -47,13 +47,17 @@ async function inspect(response, url, record, hostname, title) {
   if (!hostname.test(domain)) return;
   const result = { ...record, url: url.href, httpStatus };
   if (headers['cf-mitigated'] === 'challenge') return { ...result, status: 'browser-check' };
+  if (httpStatus === 403) return { ...result, status: 'access-denied' };
   if (httpStatus < 200 || httpStatus >= 300 || !/^text\/html\b/i.test(headers['content-type'])) return;
   const name = await readTitle(response);
   if (bare(name) !== bare(domain) && !BLOCKED.test(name) && title.test(name.replace(/[İı]/g, 'i'))) return result;
 }
 
-export function createProbe({ site, hostname, title, category }, { lookup, signal }) {
+export function createProbe({ site, hostname, title, category, seed, domainAt, links }, { lookup, signal }) {
   const fallback = category === 'spor';
+  const trustedEntries = category === 'film'
+    ? new Set([`https://${domainAt(seed)}/`, ...links])
+    : new Set();
   const pages = new Map();
   const records = new Map();
 
@@ -91,14 +95,21 @@ export function createProbe({ site, hostname, title, category }, { lookup, signa
 
   // Share one parsed response, never a consumable stream or a redirect chain.
   return async function probe(entryPoint, retry) {
-    let url = new URL(entryPoint);
+    const entry = new URL(entryPoint);
+    let url = entry;
     const seen = new Set();
     while (!signal.aborted && seen.size <= 8 && !seen.has(url.href)) {
       seen.add(url.href);
       if (!pages.has(url.href)) pages.set(url.href, request(url, retry));
       const page = await pages.get(url.href);
-      if (!page?.next) return page;
-      url = page.next;
+      if (page?.next) {
+        url = page.next;
+        continue;
+      }
+      // A generic 403 is only useful when a known entry links to a different host.
+      if (page?.status === 'access-denied' &&
+          !(trustedEntries.has(entry.href) && url.hostname !== entry.hostname)) return;
+      return page;
     }
   };
 }

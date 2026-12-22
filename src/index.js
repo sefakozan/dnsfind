@@ -4,6 +4,7 @@ import { createProbe } from './redirect.js';
 import { selectSites } from './sites.js';
 
 const BATCH = 8;
+const rank = { 'access-denied': 0, 'browser-check': 1, resolved: 2 };
 
 export async function findCurrentSites({ site, onResult } = {}) {
   const sites = selectSites(site);
@@ -28,7 +29,8 @@ async function current(entry, context) {
   let remaining = oldDomain ? 39 : 40;
   let best;
   let failure = { site, status: 'not-found' };
-  const finished = () => signal.aborted || best?.status === 'resolved' || best?.number > seed;
+  const finished = () => signal.aborted || best?.status === 'resolved' ||
+    (best?.status === 'browser-check' && best.number > seed);
 
   async function check(entryPoint, number) {
     const direct = number !== undefined;
@@ -43,7 +45,7 @@ async function current(entry, context) {
     if (!direct && result.domain === new URL(entryPoint).hostname) return;
     const target = Number(hostname.exec(result.domain)[1]);
     if (target && target < start) return;
-    if (best?.status === 'resolved' && result.status !== 'resolved') return;
+    if (best && rank[best.status] > rank[result.status]) return;
     if (best?.status === result.status && best.number >= target) return;
     best = { ...result, number: target, entryPoint, method: direct ? 'number-scan' : 'redirect' };
   }
@@ -75,6 +77,6 @@ async function current(entry, context) {
   const scannedRange = [start, Math.max(start, end)];
   if (!best) return { ...failure, scannedRange, ...(signal.aborted && { status: 'timeout' }) };
   const { number, ...result } = best;
-  if (!entry.domain) await rememberNumber(site, start, number);
+  if (!entry.domain && result.status !== 'access-denied') await rememberNumber(site, start, number);
   return { ...result, scannedRange };
 }

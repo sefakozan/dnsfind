@@ -28,12 +28,17 @@ export function output(sites) {
 
   function print({ site, url, status }) {
     if (!url && !interactive) return;
-    if (!interactive) return console.log(sites.length > 1 ? site.padEnd(width + 2) + url : url);
+    if (!interactive) {
+      console.log(sites.length > 1 ? site.padEnd(width + 2) + url : url);
+      if (status === 'access-denied') console.error('Adres yönlendirme ile bulundu. Site erişimi kısıtlıyor.');
+      return;
+    }
     clear();
     if (!printed) console.log();
     const name = color(site[0].toUpperCase() + site.slice(1), url ? green : '90');
     const missing = status === 'timeout' ? 'Zaman aşımı' : 'Adres bulunamadı';
-    const value = url ? link(url) : missing;
+    const notice = status === 'access-denied' ? ' (erişim kısıtlı)' : '';
+    const value = url ? link(url) + notice : missing;
     console.log(`  ${bullet} ${name}${' '.repeat(width + 2 - site.length)}${value}`);
     printed = true;
   }

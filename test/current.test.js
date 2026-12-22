@@ -418,3 +418,45 @@ test('a numbered domain with www checks later numbers on that same hostname patt
   const { results: [result] } = await findCurrentSites({ site: 'www.media7.example' });
   assert.equal(result.url, 'https://www.media8.example/');
 });
+
+test('a trusted film redirect can report an access-denied target without caching it', async (t) => {
+  mockDns(t, new Set(['dizipal1607.com', 'dizipal1609.com']));
+  const target = 'https://dizipal1609.com/';
+  mockRequests(t, new Map([
+    ['https://dizipal1607.com/', redirect(target)],
+    [target, page('Access denied', { status: 403 })],
+  ]));
+
+  const { results: [result] } = await findCurrentSites({ site: 'film' });
+  assert.equal(result.url, target);
+  assert.equal(result.status, 'access-denied');
+  assert.equal(result.httpStatus, 403);
+
+  const { results: [next] } = await findCurrentSites({ site: 'film' });
+  assert.equal(next.scannedRange[0], 1607);
+});
+
+test('a verified film address outranks a restricted redirect target', async (t) => {
+  mockDns(t, new Set(['dizipal1607.com', 'dizipal1609.com', 'dizipal1610.com']));
+  mockRequests(t, new Map([
+    ['https://dizipal1607.com/', redirect('https://dizipal1610.com/')],
+    ['https://dizipal1609.com/', page('Dizipal')],
+    ['https://dizipal1610.com/', page('Access denied', { status: 403 })],
+  ]));
+
+  const { results: [result] } = await findCurrentSites({ site: 'film' });
+  assert.equal(result.status, 'resolved');
+  assert.equal(result.domain, 'dizipal1609.com');
+});
+
+test('a generic film redirect from an unlisted candidate cannot verify an access-denied target', async (t) => {
+  mockDns(t, new Set(['dizipal1608.com', 'dizipal1609.com']));
+  mockRequests(t, new Map([
+    ['https://dizipal1608.com/', redirect('https://dizipal1609.com/')],
+    ['https://dizipal1609.com/', page('Access denied', { status: 403 })],
+  ]));
+
+  const { results: [result] } = await findCurrentSites({ site: 'film' });
+  assert.equal(result.status, 'not-found');
+  assert.equal(result.url, undefined);
+});

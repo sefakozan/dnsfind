@@ -1,6 +1,6 @@
 {
   "name": "dnsfind",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "description": "Spor, film ve dizi sitelerinin güncel adreslerini DNS ve HTTPS ile bulur.",
   "type": "module",
   "engines": {

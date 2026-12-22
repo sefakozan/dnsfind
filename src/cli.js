@@ -5,8 +5,9 @@ import { selectSites } from './sites.js';
 import { output } from './terminal.js';
 
 const HELP = `Kullanım
-  dnsfind spor    Canlı maç sitelerinin güncel adreslerini gösterir.
-  dnsfind film    Film ve dizi sitelerinin güncel adreslerini gösterir.
+  dnsfind spor            Canlı maç sitelerinin güncel adreslerini gösterir.
+  dnsfind film            Film ve dizi sitelerinin güncel adreslerini gösterir.
+  dnsfind mikispor7.com    Eski bir alan adından güncel adresi ara.
 
 Adresler değiştiğinde aynı komutu tekrar çalıştırın.`;
 
@@ -24,11 +25,13 @@ async function main() {
   }
 
   if (args.length !== 1) throw new Error('Tek bir arama komutu girin.');
-  const sites = selectSites(command);
-  const terminal = output(sites);
+  const terminal = output(selectSites(command));
   try {
     const { results } = await findCurrentSites({ site: command, onResult: terminal.print });
-    if (!results.some(({ url }) => url)) process.exitCode = 1;
+    if (!results.some(({ url }) => url)) {
+      if (!process.stdout.isTTY) console.error('Güncel adres bulunamadı.');
+      process.exitCode = 1;
+    }
   } finally {
     terminal.stop();
   }

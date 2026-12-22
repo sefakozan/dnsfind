@@ -17,8 +17,43 @@ const sites = catalog.map(([category, domain, title, links = []]) => {
   };
 });
 
-export function selectSites(category) {
-  const matches = sites.filter((site) => site.category === category);
-  if (!matches.length) throw new Error('Geçerli arama komutları dnsfind spor ve dnsfind film.');
-  return matches;
+export function selectSites(input) {
+  const matches = sites.filter(({ category }) => category === input);
+  if (matches.length) return matches;
+
+  const domain = typeof input === 'string' ? input.toLowerCase().replace(/\.$/, '') : '';
+  const labels = domain.split('.');
+  const validLabel = /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+  if (domain.length > 253 || labels.length < 2 ||
+      !labels.every((label) => validLabel.test(label)) || !/^[a-z]/.test(labels.at(-1))) {
+    throw new Error('dnsfind spor, dnsfind film veya tam bir alan adı girin.');
+  }
+
+  const known = sites.find(({ hostname }) => hostname.test(domain));
+  if (known) {
+    const [, digits] = known.hostname.exec(domain);
+    return [{ ...known, domain, start: Number(digits) }];
+  }
+
+  const www = labels.length > 2 && labels[0] === 'www' ? 'www.' : '';
+  const [label, ...suffixLabels] = domain.slice(www.length).split('.');
+  const numbered = /^([a-z0-9-]*[a-z-])(\d{1,12})$/.exec(label);
+  const prefix = numbered?.[1] ?? label;
+  const digits = numbered?.[2] ?? '';
+  const suffix = suffixLabels.join('.');
+  const root = suffix.replaceAll('.', '\\.');
+  const hostname = new RegExp(`^(?:www\\.)?${prefix}(\\d{0,12})\\.${root}$`);
+  const brand = prefix.replace(/[^a-z0-9]/g, '');
+  if (!brand) throw new Error('Geçerli bir alan adı girin.');
+  return [{
+    site: domain, domain, start: Number(digits), links: [], hostname,
+    title: new RegExp([...brand].join('[\\s._-]*'), 'i'),
+    domainAt: numbered
+      ? (number) => {
+          const label = prefix + String(number).padStart(digits.length, '0');
+          const candidate = `${www}${label}.${suffix}`;
+          if (label.length <= 63 && candidate.length <= 253) return candidate;
+        }
+      : undefined,
+  }];
 }

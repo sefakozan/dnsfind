@@ -20,9 +20,12 @@ async function current(entry, context) {
   const { site, seed, domainAt, links, hostname } = entry;
   const probe = createProbe(entry, context);
   const sports = entry.category === 'spor';
-  const start = await lastKnownNumber(site, seed);
+  const followNumbers = sports || seed === undefined;
+  const initial = entry.start ?? await lastKnownNumber(site, seed);
+  const start = Math.max(initial, seed ?? 0);
   let end = start - 1;
-  let remaining = 40;
+  const oldDomain = initial < start ? entry.domain : undefined;
+  let remaining = oldDomain ? 39 : 40;
   let best;
   let failure = { site, status: 'not-found' };
   const finished = () => signal.aborted || best?.status === 'resolved' || best?.number > seed;
@@ -36,6 +39,7 @@ async function current(entry, context) {
       if (!direct && hostname.test(result.domain)) failure = { ...result, entryPoint };
       return;
     }
+    if (seed === undefined && result.status !== 'resolved') return;
     if (!direct && result.domain === new URL(entryPoint).hostname) return;
     const target = Number(hostname.exec(result.domain)[1]);
     if (target && target < start) return;
@@ -44,27 +48,33 @@ async function current(entry, context) {
     best = { ...result, number: target, entryPoint, method: direct ? 'number-scan' : 'redirect' };
   }
 
-  while (!signal.aborted && remaining > 0) {
-    const follow = sports && best?.status === 'resolved' && best.number === end;
-    if (finished() && !follow) break;
+  if (!domainAt && !signal.aborted) await check(`https://${entry.domain}/`, start);
+
+  while (domainAt && !signal.aborted && remaining > 0) {
+    const firstBatch = end < start;
+    const follow = followNumbers && best?.status === 'resolved' && best.number === end;
+    if (!firstBatch && finished() && !follow) break;
     const from = end + 1;
-    const size = follow ? 1 : from === start ? 2 : BATCH;
+    const size = firstBatch ? 2 : follow ? 1 : BATCH;
     const batch = Math.min(size, remaining);
     end += batch;
     remaining -= batch;
-    await Promise.all(Array.from({ length: batch }, (_, i) => {
+    const checks = Array.from({ length: batch }, (_, i) => {
       const n = from + i;
-      return check(`https://${domainAt(n)}/`, n);
-    }));
+      const domain = n === entry.start ? entry.domain : domainAt(n);
+      if (domain) return check(`https://${domain}/`, n);
+    });
+    if (firstBatch && oldDomain) checks.push(check(`https://${oldDomain}/`, initial));
+    await Promise.all(checks);
   }
   for (const link of links) {
     if (finished()) break;
     await check(link);
   }
 
-  const scannedRange = [start, end];
+  const scannedRange = [start, Math.max(start, end)];
   if (!best) return { ...failure, scannedRange, ...(signal.aborted && { status: 'timeout' }) };
   const { number, ...result } = best;
-  await rememberNumber(site, start, number);
+  if (!entry.domain) await rememberNumber(site, start, number);
   return { ...result, scannedRange };
 }

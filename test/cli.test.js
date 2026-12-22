@@ -35,7 +35,7 @@ const networkFixture = Buffer.from(`
     }
     const current = process.env.DNSFIND_TEST_CURRENT ?? 'dizipal1607.com';
     const sports = ['mikispor17.com', 'otobettv99.com', 'birazcikspor44.xyz', 'bosssports1089.com'];
-    if (domain !== current && !sports.includes(domain)) {
+    if (domain !== current && domain !== process.env.DNSFIND_TEST_CUSTOM && !sports.includes(domain)) {
       throw Object.assign(new Error('No address'), { code: 'ENOTFOUND' });
     }
     return ['192.0.2.20'];
@@ -59,7 +59,7 @@ const networkFixture = Buffer.from(`
     }
     const titles = {
       mikispor: 'Miki TV', otobettv: 'OtoBet TV', birazcikspor: 'Birazcık Spor',
-      bosssports: 'Boss Sports', dizipal: 'Dizipal',
+      bosssports: 'Boss Sports', dizipal: 'Dizipal', demoyayin: 'Demo Yayin',
     };
     const site = url.hostname.match(/^[a-z]+/)[0];
     return new Response('<title>' + titles[site] + '</title>', { headers: { 'content-type': 'text/html' } });
@@ -168,7 +168,7 @@ test('film prints only Dizipal and preserves its last known number across invoca
 test('removed commands and search flags are rejected before DNS lookup', () => {
   for (const args of [
     ['mikispor'], ['otobettv'], ['birazcikspor'], ['bosssports'], ['dizipal'],
-    ['mikispor17.com'], ['all'], ['dizi'], ['spor', 'film'], ['film', '--scan'],
+    ['https://mikispor17.com/'], ['127.0.0.1'], ['all'], ['dizi'], ['spor', 'film'], ['film', '--scan'],
     ['spor', '--dns', 'system'], ['film', '--json'], ['--domain', 'example.com'],
   ]) {
     const { stdout, stderr } = runWithFixture(args, { DNSFIND_TEST_NO_NETWORK: '1' }, 1);
@@ -178,9 +178,9 @@ test('removed commands and search flags are rejected before DNS lookup', () => {
   }
 });
 
-test('all help entry points show only the two category commands', () => {
+test('all help entry points show the category and old-address searches', () => {
   const { stdout } = runWithFixture([]);
-  assert.deepEqual(stdout.match(/dnsfind \S+/g), ['dnsfind spor', 'dnsfind film']);
+  assert.deepEqual(stdout.match(/dnsfind \S+/g), ['dnsfind spor', 'dnsfind film', 'dnsfind mikispor7.com']);
   assert.match(stdout, /dnsfind spor\s+Canlı maç siteleri/);
   assert.match(stdout, /dnsfind film\s+Film ve dizi siteleri/);
   for (const flag of ['-h', '--help']) assert.equal(runWithFixture([flag]).stdout, stdout);
@@ -192,4 +192,10 @@ test('Ctrl+C clears the search indicator and exits with code 130', () => {
   }, 130);
   assert.equal(stdout, '');
   assert.ok(stderr.endsWith('\r\x1b[2K'));
+});
+
+test('an old address can find an updated number even outside the catalog', () => {
+  const { stdout } = runWithFixture(['demoyayin10.example'], { DNSFIND_TEST_CUSTOM: 'demoyayin12.example' });
+  assert.equal(stdout, 'https://demoyayin12.example/\n');
+  assert.equal(runWithFixture(['mikispor7.com']).stdout, 'https://mikispor17.com/\n');
 });

@@ -387,3 +387,34 @@ test('a slow Kablonet probe is cancelled and falls back to system DNS', async (t
   assert.equal(report.fallbackReason, 'ETIMEOUT');
   assert.equal(report.results[0].status, 'resolved');
 });
+
+test('a domain outside the catalog keeps its suffix and skips unrelated or parked pages', async (t) => {
+  mockDns(t, new Set(['media007.example.co.uk', 'media008.example.co.uk', 'media010.example.co.uk']));
+  const old = 'https://media007.example.co.uk/';
+  const current = 'https://media010.example.co.uk/';
+  const requests = mockRequests(t, new Map([
+    [old, redirect('https://media009.other.example/')],
+    ['https://media008.example.co.uk/', page('Media | Domain for sale')],
+    [current, page('Media | Canlı Yayın')],
+  ]));
+  const { results: [result] } = await findCurrentSites({ site: 'MEDIA007.EXAMPLE.CO.UK.' });
+  assert.equal(result.url, current);
+  assert.deepEqual(requests, [old, 'https://media008.example.co.uk/', current]);
+});
+
+test('an unnumbered hostname may follow a redirect within its own address family', async (t) => {
+  mockDns(t, new Set(['media.example', 'media2.example']));
+  mockRequests(t, new Map([
+    ['https://media.example/', redirect('https://media2.example/')],
+    ['https://media2.example/', page('Media')],
+  ]));
+  const { results: [result] } = await findCurrentSites({ site: 'media.example' });
+  assert.equal(result.url, 'https://media2.example/');
+});
+
+test('a numbered domain with www checks later numbers on that same hostname pattern', async (t) => {
+  mockDns(t, new Set(['www.media8.example']));
+  mockRequests(t, new Map([['https://www.media8.example/', page('Media')]]));
+  const { results: [result] } = await findCurrentSites({ site: 'www.media7.example' });
+  assert.equal(result.url, 'https://www.media8.example/');
+});

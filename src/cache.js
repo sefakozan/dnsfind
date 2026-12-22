@@ -6,34 +6,22 @@ export function cacheDirectory(platform = process.platform, env = process.env, h
   const path = platform === 'win32' ? win32 : posix;
   if (path.isAbsolute(env.XDG_CACHE_HOME ?? '')) return path.join(env.XDG_CACHE_HOME, 'dnsfind');
   if (platform === 'darwin') return path.join(home, 'Library', 'Caches', 'dnsfind');
-  if (platform === 'win32' && path.isAbsolute(env.LOCALAPPDATA ?? '')) {
-    return path.join(env.LOCALAPPDATA, 'dnsfind');
-  }
+  if (platform === 'win32' && path.isAbsolute(env.LOCALAPPDATA ?? '')) return path.join(env.LOCALAPPDATA, 'dnsfind');
   return path.join(home, '.cache', 'dnsfind');
 }
 
-export async function lastKnownNumber(site, initial) {
-  try {
-    const history = await readFile(join(cacheDirectory(), site + '.txt'), 'utf8');
-    let latest = initial;
-    for (const [number] of history.matchAll(/^\d{1,12}$/gm)) {
-      latest = Math.max(latest, Number(number));
-    }
-    return latest;
-  } catch {
-    return initial;
-  }
+export async function lastKnownNumber(site, seed) {
+  const history = await readFile(join(cacheDirectory(), site + '.txt'), 'utf8').catch(() => '');
+  for (const [number] of history.matchAll(/^\d{1,12}$/gm)) seed = Math.max(seed, Number(number));
+  return seed;
 }
 
 export async function rememberNumber(site, previous, current) {
   if (current <= previous) return;
-
-  const directory = cacheDirectory();
+  const dir = cacheDirectory();
   try {
-    await mkdir(directory, { recursive: true });
-    // Append updates so concurrent runs cannot overwrite a newer number.
-    await appendFile(join(directory, site + '.txt'), String(current) + '\n');
-  } catch {
-    // A cache write failure does not invalidate the current result.
-  }
+    await mkdir(dir, { recursive: true });
+    // Concurrent searches must never overwrite a newer number.
+    await appendFile(join(dir, site + '.txt'), current + '\n');
+  } catch { /* The result is still valid if the cache is read-only. */ }
 }

@@ -23,9 +23,12 @@ test('prints the package version for --version and -v', () => {
 
 const networkFixture = Buffer.from(`
   import { Resolver } from 'node:dns/promises';
+  import https from 'node:https';
+  import { fakeGet } from '${new URL('../fixtures/https.js', import.meta.url).href}';
   import { setTimeout as delay } from 'node:timers/promises';
 
   Resolver.prototype.resolve4 = async function (domain) {
+    if (process.env.DNSFIND_TEST_INTERRUPT) process.emit('SIGINT');
     const unavailable = process.env.DNSFIND_TEST_QUERY_FAILURE
       ? domain !== 'example.com'
       : domain === 'example.com';
@@ -33,7 +36,7 @@ const networkFixture = Buffer.from(`
       throw Object.assign(new Error('DNS unavailable'), { code: 'ETIMEOUT' });
     }
     const current = process.env.DNSFIND_TEST_CURRENT ?? 'dizipal1607.com';
-    if (!['example.com', current, 'mikispor16.com'].includes(domain)) {
+    if (!['example.com', current, 'mikispor17.com'].includes(domain)) {
       throw Object.assign(new Error('No address'), { code: 'ENOTFOUND' });
     }
     return ['192.0.2.20'];
@@ -43,11 +46,11 @@ const networkFixture = Buffer.from(`
   };
 
   if (process.env.DNSFIND_TEST_LINGER) setInterval(() => {}, 10000);
-  globalThis.fetch = async (url) => {
+  https.get = fakeGet(async (url) => {
     if (process.env.DNSFIND_TEST_SLOW) await delay(160);
     const redirects = {
       't.ly': 'https://dizipal1607.com/',
-      'zupi.cc': 'https://mikispor16.com/',
+      'zupi.cc': 'https://mikispor17.com/',
     };
     if (Object.hasOwn(redirects, url.hostname)) {
       return new Response(null, { status: 302, headers: { location: redirects[url.hostname] } });
@@ -59,7 +62,7 @@ const networkFixture = Buffer.from(`
       url.hostname.startsWith('dizipal') ? '<title>Dizipal</title>' : '<title>Miki TV</title>',
       { headers: { 'content-type': 'text/html' } },
     );
-  };
+  });
 
   if (process.env.DNSFIND_TEST_TTY) {
     Object.defineProperty(process.stdout, 'isTTY', { value: true });
@@ -90,8 +93,8 @@ test('aligns links and preserves plain output when piped', () => {
   assert.equal(stderr, '');
   assert.ok(stdout.endsWith('\n') && !stdout.endsWith('\n\n'));
   assert.deepEqual(stdout.trimEnd().split('\n').sort(), [
-    'dizipal   https://dizipal1607.com/',
-    'mikispor  https://mikispor16.com/',
+    'dizipal       https://dizipal1607.com/',
+    'mikispor      https://mikispor17.com/',
   ]);
 });
 
@@ -100,10 +103,10 @@ test('underlines Apple Terminal URLs and emits OSC 8 links for compatible termin
   const apple = runWithFixture(args, {
     DNSFIND_TEST_TTY: '1', TERM_PROGRAM: 'Apple_Terminal', NO_COLOR: '',
   });
-  assert.equal(apple.stdout, '\n  \x1b[38;5;245m•\x1b[0m \x1b[1;92mMikispor\x1b[0m  \x1b[4mhttps://mikispor16.com/\x1b[24m\n\n');
+  assert.equal(apple.stdout, '\n  \x1b[38;5;245m•\x1b[0m \x1b[1;92mMikispor\x1b[0m  \x1b[4mhttps://mikispor17.com/\x1b[24m\n\n');
 
   const iterm = runWithFixture(args, { DNSFIND_TEST_TTY: '1', TERM_PROGRAM: 'iTerm.app' });
-  assert.match(iterm.stdout, /\x1b\]8;;https:\/\/mikispor16\.com\/\x1b\\/);
+  assert.match(iterm.stdout, /\x1b\]8;;https:\/\/mikispor17\.com\/\x1b\\/);
   assert.ok(iterm.stdout.endsWith('\x1b]8;;\x1b\\\n\n'));
 });
 
@@ -112,7 +115,7 @@ test('uses system DNS when the explicit Kablonet choice is unavailable', () => {
   const scan = JSON.parse(stdout);
   assert.equal(scan.source, 'system');
   assert.equal(scan.fallbackReason, 'ETIMEOUT');
-  assert.equal(scan.results[0].url, 'https://mikispor16.com/');
+  assert.equal(scan.results[0].url, 'https://mikispor17.com/');
   assert.equal(stderr, '');
 });
 
@@ -130,7 +133,7 @@ test('keeps JSON output free of a search indicator in a terminal', () => {
   const { stdout, stderr } = runWithFixture(['mikispor', '--dns', 'system', '--json'], {
     DNSFIND_TEST_TTY: '1',
   });
-  assert.equal(JSON.parse(stdout).results[0].url, 'https://mikispor16.com/');
+  assert.equal(JSON.parse(stdout).results[0].url, 'https://mikispor17.com/');
   assert.ok(stdout.endsWith('}\n'));
   assert.equal(stderr, '');
 });
@@ -142,8 +145,11 @@ test('shows an aligned terminal list with one trailing blank line and no warning
 
   assert.ok(stdout.endsWith('\n\n') && !stdout.endsWith('\n\n\n'));
   assert.deepEqual(stdout.replace(/\x1b\[[\d;]+m/g, '').trimEnd().split('\n').slice(1).sort(), [
-    '  • Dizipal   https://dizipal1607.com/',
-    '  • Mikispor  https://mikispor16.com/',
+    '  • Birazcikspor  Adres bulunamadı',
+    '  • Bosssports    Adres bulunamadı',
+    '  • Dizipal       https://dizipal1607.com/',
+    '  • Mikispor      https://mikispor17.com/',
+    '  • Otobettv      Adres bulunamadı',
   ]);
   assert.match(stdout, /\x1b\[1;92mDizipal\x1b\[0m/);
   const messages = stderr.replace(/\r(?:\x1b\[90m)?[\u2800-\u28ff] Aranıyor\.\.\.(?:\x1b\[39m)?|\r\x1b\[2K/gu, '');
@@ -170,8 +176,8 @@ test('reports invalid input through the exit code and opt-in JSON only', () => {
 });
 
 test('prints only matching rows in scan mode', () => {
-  const { stdout, stderr } = runWithFixture(['mikispor', '--from', '16', '--to', '16', '--dns', 'system']);
-  assert.match(stdout, /^mikispor\tmikispor16\.com\t192\.0\.2\.20/m);
+  const { stdout, stderr } = runWithFixture(['mikispor', '--from', '17', '--to', '17', '--dns', 'system']);
+  assert.match(stdout, /^mikispor\tmikispor17\.com\t192\.0\.2\.20/m);
   assert.equal(stderr, '');
 });
 
@@ -183,7 +189,7 @@ test('recovers from a candidate DNS error after the Kablonet probe succeeds', ()
   assert.equal(scan.source, 'kablonet');
   assert.equal(scan.results[0].source, 'system');
   assert.equal(scan.results[0].fallbackReason, 'ETIMEOUT');
-  assert.equal(scan.results[0].url, 'https://mikispor16.com/');
+  assert.equal(scan.results[0].url, 'https://mikispor17.com/');
   assert.equal(stderr, '');
 });
 
@@ -228,4 +234,49 @@ test('stops after a bounded search when no candidate resolves', () => {
   const [miss] = JSON.parse(result.stdout).results;
   assert.equal(miss.url, undefined);
   assert.deepEqual(miss.scannedRange, [1607, 1646]);
+});
+
+test('spor selects four sports sites and film and dizi select only Dizipal', () => {
+  const sites = (category) => JSON.parse(runWithFixture([category, '--json', '--dns', 'system']).stdout)
+    .results.map((r) => r.site);
+  assert.deepEqual(sites('spor'), ['mikispor', 'otobettv', 'birazcikspor', 'bosssports']);
+  assert.deepEqual(sites('all'), ['dizipal', ...sites('spor')]);
+  assert.deepEqual(sites('film'), ['dizipal']);
+  assert.deepEqual(sites('dizi'), ['dizipal']);
+});
+
+test('accepts a positional FQDN and supports exact DNS lookups', () => {
+  const args = ['MIKISPOR17.COM.', '--dns', 'system'];
+  assert.equal(runWithFixture(args).stdout, 'https://mikispor17.com/\n');
+  const { results } = JSON.parse(runWithFixture([...args, '--scan', '--json']).stdout);
+  assert.deepEqual(results.map((r) => r.domain), ['mikispor17.com']);
+  assert.match(runWithFixture(['example.com', '--dns', 'system']).stdout, /example\.com\t192\.0\.2\.20/);
+});
+
+test('help explains categories and full domain names', () => {
+  const { stdout } = runWithFixture([]);
+  for (const word of ['spor', 'film', 'dizi', 'mikispor7.com', 'FQDN']) assert.ok(stdout.includes(word));
+});
+
+test('a single-number scan queries only the requested domain', () => {
+  const result = runWithFixture(['mikispor', '--from', '17', '--to', '17', '--dns', 'system', '--json']);
+  assert.deepEqual(JSON.parse(result.stdout).results.map((r) => r.domain), ['mikispor17.com']);
+});
+
+test('invalid DNS modes, incompatible options and incomplete ranges return JSON errors', () => {
+  for (const args of [['--from', '1'], ['--to', '2'], ['--dns', 'bad'],
+    ['--dns', 'system', '--server', '192.0.2.1'], ['--dns', 'kablonet', '--server', '192.0.2.1']]) {
+    const { stdout } = runWithFixture(['mikispor', ...args, '--json'], {}, 1);
+    const { results, error } = JSON.parse(stdout);
+    assert.deepEqual(results, []);
+    assert.ok(error.message);
+  }
+});
+
+test('Ctrl+C clears the search indicator and exits with code 130', () => {
+  const { stdout, stderr } = runWithFixture(['spor', '--dns', 'system'], {
+    DNSFIND_TEST_TTY: '1', DNSFIND_TEST_INTERRUPT: '1',
+  }, 130);
+  assert.equal(stdout, '');
+  assert.ok(stderr.endsWith('\r\x1b[2K'));
 });

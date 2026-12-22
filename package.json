@@ -1,7 +1,7 @@
 {
   "name": "dnsfind",
-  "version": "1.0.4",
-  "description": "Spor, film ve dizi sitelerinin güncel adreslerini DNS ve HTTPS ile bulur. FQDN ile DNS sorgular.",
+  "version": "2.0.0",
+  "description": "Spor, film ve dizi sitelerinin güncel adreslerini DNS ve HTTPS ile bulur.",
   "type": "module",
   "engines": {
     "node": ">=22"

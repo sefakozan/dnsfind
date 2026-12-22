@@ -1,49 +1,28 @@
 import { lastKnownNumber, rememberNumber } from './cache.js';
 import { withDns } from './dns.js';
 import { createProbe } from './redirect.js';
-import { candidates, selectSites } from './sites.js';
+import { selectSites } from './sites.js';
 
 const BATCH = 8;
 
-export async function findSites(options = {}) {
-  const sites = selectSites(options.site);
-  if (sites.length > 1 && (options.range || options.domains?.length)) {
-    throw new Error('Özel aralık veya alan adı için tek bir site seçin.');
-  }
-  const queue = sites.flatMap((entry) =>
-    candidates(entry, options).map((domain) => [entry.site, domain]));
-  return withDns(options, async (lookup) => {
-    const results = [];
-    const pending = queue.entries();
-    async function worker() {
-      for (const [i, args] of pending) results[i] = await lookup(...args);
-    }
-    await Promise.all(Array.from({ length: BATCH }, worker));
-    return results;
-  });
-}
-
-export async function findCurrentSites(options = {}) {
-  const sites = selectSites(options.site);
+export async function findCurrentSites({ site, onResult } = {}) {
+  const sites = selectSites(site);
   const signal = AbortSignal.timeout(10_000);
-  const publicDns = (options.dns ?? 'auto') === 'auto' && !options.servers?.length && options.publicDns !== false;
-  const count = options.keepSearching ? 40 : 20;
-  return withDns(options, (lookup) => Promise.all(sites.map(async (entry) => {
-    const result = await current(entry, { lookup, signal, count, publicDns });
-    options.onResult?.(result);
+  return withDns((lookup) => Promise.all(sites.map(async (entry) => {
+    const result = await current(entry, { lookup, signal });
+    onResult?.(result);
     return result;
   })), signal);
 }
 
 async function current(entry, context) {
-  const { lookup, signal } = context;
-  if (!entry.hostname) return { ...await lookup(entry.site, entry.domain), method: 'dns' };
+  const { signal } = context;
   const { site, seed, domainAt, links, hostname } = entry;
   const probe = createProbe(entry, context);
   const sports = entry.category === 'spor';
-  let start = entry.start ?? await lastKnownNumber(site, seed);
+  const start = await lastKnownNumber(site, seed);
   let end = start - 1;
-  let remaining = context.count;
+  let remaining = 40;
   let best;
   let failure = { site, status: 'not-found' };
   const finished = () => signal.aborted || best?.status === 'resolved' || best?.number > seed;
@@ -75,13 +54,8 @@ async function current(entry, context) {
     remaining -= batch;
     await Promise.all(Array.from({ length: batch }, (_, i) => {
       const n = from + i;
-      const domain = n === entry.start ? entry.domain : domainAt(n);
-      return check(`https://${domain}/`, n);
+      return check(`https://${domainAt(n)}/`, n);
     }));
-    if (sports && !best && end < seed) {
-      start = seed;
-      end = start - 1;
-    }
   }
   for (const link of links) {
     if (finished()) break;
@@ -91,6 +65,6 @@ async function current(entry, context) {
   const scannedRange = [start, end];
   if (!best) return { ...failure, scannedRange, ...(signal.aborted && { status: 'timeout' }) };
   const { number, ...result } = best;
-  if (!entry.start) await rememberNumber(site, start, number);
+  await rememberNumber(site, start, number);
   return { ...result, scannedRange };
 }

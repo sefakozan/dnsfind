@@ -7,22 +7,13 @@ function createResolver(servers = []) {
   return resolver;
 }
 
-async function connect(mode, servers) {
-  if (!['auto', 'kablonet', 'system'].includes(mode)) {
-    throw new Error('DNS seçimi auto, kablonet veya system olmalı.');
-  }
-  if (servers.length && mode !== 'auto') throw new Error('Özel DNS ile DNS modu aynı anda seçilemez.');
-  if (servers.length || mode === 'system') {
-    return { resolver: createResolver(servers), source: servers.length ? 'custom' : 'system' };
-  }
-
+async function connect() {
   const resolver = createResolver(['62.248.80.161', '62.248.80.162']);
-  const probe = mode === 'auto' && setTimeout(() => resolver.cancel(), 500);
+  const probe = setTimeout(() => resolver.cancel(), 500);
   try {
     await resolver.resolve4('example.com');
-    return { resolver, source: 'kablonet', alternate: mode === 'auto' && createResolver() };
+    return { resolver, source: 'kablonet', alternate: createResolver() };
   } catch (error) {
-    if (mode === 'kablonet') throw new Error(`Kablonet DNS kontrolü başarısız (${error.code}).`, { cause: error });
     const fallbackReason = error.code === 'ECANCELLED' ? 'ETIMEOUT' : error.code;
     return { resolver: createResolver(), source: 'system', fallbackReason };
   } finally {
@@ -45,8 +36,8 @@ async function query(resolver, site, domain) {
   return { site, domain, ipv4, ipv6, status, ...(hasError && { errors }) };
 }
 
-export async function withDns({ dns = 'auto', servers = [] }, run, signal) {
-  const { resolver, alternate, source, fallbackReason } = await connect(dns, servers);
+export async function withDns(run, signal) {
+  const { resolver, alternate, source, fallbackReason } = await connect();
   const cancel = () => {
     resolver.cancel();
     if (alternate) alternate.cancel();

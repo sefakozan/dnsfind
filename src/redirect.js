@@ -52,8 +52,8 @@ async function inspect(response, url, record, hostname, title) {
   if (bare(name) !== bare(domain) && !BLOCKED.test(name) && title.test(name.replace(/[İı]/g, 'i'))) return result;
 }
 
-export function createProbe({ site, hostname, title, category }, { lookup, signal, publicDns }) {
-  const fallback = category === 'spor' && publicDns;
+export function createProbe({ site, hostname, title, category }, { lookup, signal }) {
+  const fallback = category === 'spor';
   const pages = new Map();
   const records = new Map();
 

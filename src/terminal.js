@@ -27,7 +27,7 @@ export function output(sites) {
   }
 
   function print({ site, url, status }) {
-    if (!url && (!interactive || sites.length === 1)) return;
+    if (!url && !interactive) return;
     if (!interactive) return console.log(sites.length > 1 ? site.padEnd(width + 2) + url : url);
     clear();
     if (!printed) console.log();
@@ -55,5 +55,5 @@ export function output(sites) {
     clear();
     if (printed) console.log();
   }
-  return { print, clear, stop };
+  return { print, stop };
 }

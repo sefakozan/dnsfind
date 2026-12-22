@@ -1,2 +1,5 @@
 .DS_Store
 node_modules/
+node/README.md
+**/bin/
+**/obj/

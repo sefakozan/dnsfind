@@ -1,7 +1,7 @@
 {
   "name": "dnsfind",
-  "version": "2.1.1",
-  "description": "Spor, film ve dizi sitelerinin güncel adreslerini DNS ve HTTPS ile bulur.",
+  "version": "3.0.0",
+  "description": "Numaralı alan adı serilerini DNS üzerinden sorgular.",
   "type": "module",
   "engines": {
     "node": ">=22"
@@ -11,10 +11,12 @@
     "dnsfind": "./src/cli.js"
   },
   "files": [
-    "src"
+    "src",
+    "catalog.json"
   ],
   "scripts": {
-    "test": "node --test"
+    "test": "node --test",
+    "prepack": "node scripts/readme.js"
   },
   "publishConfig": {
     "registry": "https://registry.npmjs.org/",

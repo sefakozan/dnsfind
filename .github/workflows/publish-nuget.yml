@@ -1,0 +1,44 @@
+name: Publish dnsfind to NuGet
+
+on:
+  workflow_dispatch:
+    inputs:
+      nuget_user:
+        description: NuGet.org profile username
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '22'
+      - name: Test and package dnsfind
+        run: |
+          dotnet build dotnet/tests/DnsFind.Fixture.csproj -c Release
+          DNSFIND_DOTNET="$(command -v dotnet)" \
+          DNSFIND_DOTNET_FIXTURE="$PWD/dotnet/tests/bin/Release/net10.0/DnsFind.Fixture.dll" \
+            npm --prefix node test
+          dotnet pack dotnet/DnsFind.csproj -c Release -o artifacts
+      - name: Sign in to NuGet
+        id: nuget
+        uses: NuGet/login@v1
+        with:
+          user: ${{ inputs.nuget_user }}
+      - name: Push the .NET tool
+        env:
+          NUGET_API_KEY: ${{ steps.nuget.outputs.NUGET_API_KEY }}
+        run: dotnet nuget push 'artifacts/*.nupkg' --source https://api.nuget.org/v3/index.json

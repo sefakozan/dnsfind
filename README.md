@@ -2,6 +2,8 @@
 
 **Dizipal** ve **canlı maç yayını sitelerinin** güncel adreslerini terminalden arayın. `dnsfind` komutu kayıtlı siteleri kontrol eder. Elinizde eski bir adres varsa alan adını yazarak da arayabilirsiniz.
 
+![Terminal Görünüm](https://raw.githubusercontent.com/sefakozan/dnsfind/v3.0.4/docs/cli.png)
+
 ## Kurulum
 
 Node.js 22 veya üzeri ile npm sürümünü global kurun.

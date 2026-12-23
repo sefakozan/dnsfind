@@ -1,6 +1,6 @@
-# dnsfind
+# dnsfind | Dizipal ve canlı maç siteleri için adres arama
 
-Numaralı alan adı serilerini terminalden DNS ile sorgulayın. Node.js ve .NET sürümlerinde aynı komutlar geçerlidir.
+**Dizipal** ve **canlı maç yayını sitelerinin** güncel adreslerini terminalden arayın. `dnsfind` komutu kayıtlı siteleri kontrol eder. Elinizde eski bir adres varsa alan adını yazarak da arayabilirsiniz.
 
 ## Kurulum
 
@@ -20,18 +20,18 @@ Her iki paket de `dnsfind` komutunu kurar. macOS ve Windows’ta kullanmak isted
 
 ## Kullanım
 
-| Komut | Yerel kayıt yokken davranış |
+| Komut | İlk aramada ne yapar? |
 | --- | --- |
-| `dnsfind` | Spor ve film/dizi dahil katalogdaki tüm kategorilerin alan adı serilerini arar. |
+| `dnsfind` | Dizipal ve canlı maç siteleri dahil tüm kayıtlı siteleri kontrol eder. |
 | `dnsfind mynet.com` | Sırasıyla `mynet1.com`, `mynet2.com`, `mynet3.com` ve sonraki adresleri sorgular. |
 | `dnsfind mynet34.com` | Sırasıyla `mynet34.com`, `mynet35.com`, `mynet36.com` ve sonraki adresleri sorgular. |
 
-Tek argüman olarak tam alan adı (FQDN) girin. `spor` ve `film` kategori adları ile `https://` içeren adresler geçersizdir. Her seri için aramada DNS kaydı bulunan en yüksek numaralı adres yazdırılır. Arama, seri başına 40 aday ve 10 saniyeyle sınırlıdır.
+Belirli bir adresi aramak için yalnızca alan adını yazın. Örneğin adresiniz `https://mynet34.com/` ise `dnsfind mynet34.com` çalıştırın. Program, denediği adreslerden bulduğu en yüksek numaralı adresi gösterir.
 
-## Kaldığınız yerden devam etme
+## Sonraki arama nereden başlar?
 
-`mynet.com` ve `mynet34.com` aynı yerel kaydı kullanır. Son bulunan adres `mynet34.com` ise bir sonraki `dnsfind mynet.com` çağrısı 34’ü tekrar sorgular ve 35, 36 diye devam eder. `dnsfind mynet50.com` derseniz ilk sorgu 50 için yapılır. Kayıt yalnızca daha yüksek bir numara başarıyla çözümlendiğinde güncellenir. Başarısız sorgular ve zaman aşımları kaydı değiştirmez.
+dnsfind son bulduğu adresi hatırlar. Örneğin daha önce `mynet34.com` bulunduysa, bir sonraki `dnsfind mynet.com` aramasında 34’ü yeniden kontrol eder ve 35, 36 diye ilerler. Aramaya daha ileriden başlamak için `dnsfind mynet50.com` gibi bir adres yazabilirsiniz.
 
-Argümansız çalıştırmada her seri kendi kaydından devam eder. Node.js ve .NET sürümleri aynı bilgisayarda aynı yerel kayıtları kullanır.
+Daha yeni bir adres bulunduğunda sonraki arama o numaradan başlar. Yeni bir adres bulunamazsa önceki kayıt korunur. Node.js ve .NET sürümleri aynı bilgisayarda bu kaydı ortak kullanır.
 
 > Bu proje, DNS protokolünün nasıl çalıştığını ve alan adlarının nasıl çözümlendiğini uygulamalı olarak öğrenmek amacıyla geliştirilmiştir. Bir alan adının DNS üzerinden çözümlenmesi, ilgili sitenin güvenli veya içeriğinin yasal olduğunu garanti etmez. Aracı yürürlükteki mevzuata uygun kullanmak kullanıcının sorumluluğundadır.

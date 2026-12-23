@@ -1,4 +1,4 @@
-# dnsfind | Dizipal ve canlı maç siteleri için adres arama
+# dnsfind | Dizipal ve Canlı Maç Siteleri İçin Adres Arama
 
 **Dizipal** ve **canlı maç yayını sitelerinin** güncel adreslerini terminalden arayın. `dnsfind` komutu kayıtlı siteleri kontrol eder. Elinizde eski bir adres varsa alan adını yazarak da arayabilirsiniz.
 
@@ -34,4 +34,6 @@ dnsfind son bulduğu adresi hatırlar. Örneğin daha önce `mynet34.com` bulund
 
 Daha yeni bir adres bulunduğunda sonraki arama o numaradan başlar. Yeni bir adres bulunamazsa önceki kayıt korunur. Node.js ve .NET sürümleri aynı bilgisayarda bu kaydı ortak kullanır.
 
-> Bu proje, DNS protokolünün nasıl çalıştığını ve alan adlarının nasıl çözümlendiğini uygulamalı olarak öğrenmek amacıyla geliştirilmiştir. Bir alan adının DNS üzerinden çözümlenmesi, ilgili sitenin güvenli veya içeriğinin yasal olduğunu garanti etmez. Aracı yürürlükteki mevzuata uygun kullanmak kullanıcının sorumluluğundadır.
+## Kullanım uyarısı
+
+Bu proje, DNS protokolünün nasıl çalıştığını ve alan adlarının nasıl çözümlendiğini uygulamalı olarak öğrenmek amacıyla geliştirilmiştir. Bir alan adının DNS üzerinden çözümlenmesi, ilgili sitenin güvenli veya içeriğinin yasal olduğunu garanti etmez. Aracı yürürlükteki mevzuata uygun kullanmak kullanıcının sorumluluğundadır.

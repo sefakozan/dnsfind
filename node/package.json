@@ -1,6 +1,6 @@
 {
   "name": "dnsfind",
-  "version": "3.0.0",
+  "version": "3.0.1",
   "description": "Numaralı alan adı serilerini DNS üzerinden sorgular.",
   "type": "module",
   "engines": {

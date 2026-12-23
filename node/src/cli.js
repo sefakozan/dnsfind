@@ -1,6 +1,7 @@
 #!/usr/bin/env node
 import manifest from '../package.json' with { type: 'json' };
-import { findCurrentSites } from './index.js';
+import { findResults } from './index.js';
+import { formatResults, withSearchStatus } from './terminal.js';
 
 const args = process.argv.slice(2);
 try {
@@ -9,9 +10,10 @@ try {
   if (input === '-v' || input === '--version') {
     console.log(manifest.version);
   } else {
-    const domains = await findCurrentSites(input);
-    for (const domain of domains) console.log(domain);
-    if (!domains.length) {
+    const results = await withSearchStatus(() => findResults(input));
+    if (results.length) {
+      process.stdout.write(formatResults(results));
+    } else {
       console.error('DNS kaydı bulunamadı.');
       process.exitCode = 1;
     }

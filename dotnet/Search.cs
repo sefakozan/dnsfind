@@ -4,25 +4,35 @@ using System.Text.Json;
 
 namespace DnsFind;
 
+internal sealed record SearchResult(string Domain, string? Category);
+
 internal static class Search
 {
     private const int SearchCount = 40;
     private static readonly TimeSpan SearchBudget = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan LookupBudget = TimeSpan.FromMilliseconds(1500);
-    private static readonly Dictionary<string, Series> Known = LoadCatalog();
+    private sealed record Target(Series Series, string? Category);
+    private static readonly Dictionary<string, Target> Known = LoadCatalog();
 
-    private static Dictionary<string, Series> LoadCatalog()
+    private static Dictionary<string, Target> LoadCatalog()
     {
         using var stream = typeof(Search).Assembly.GetManifestResourceStream("catalog.json")!;
         var catalog = JsonSerializer.Deserialize<Dictionary<string, string[]>>(stream)!;
-        return catalog.Values.SelectMany(domains => domains).Select(Series.Parse).ToDictionary(series => series.Key);
+        return catalog
+            .SelectMany(group => group.Value.Select(domain => new Target(Series.Parse(domain), group.Key)))
+            .ToDictionary(target => target.Series.Key);
     }
 
-    internal static async Task<string?[]> FindAsync(string? input, NumberCache cache,
+    internal static async Task<SearchResult[]> FindAsync(string? input, NumberCache cache,
         Func<string, CancellationToken, Task<bool>> lookup)
     {
-        IEnumerable<Series> series = input is null ? Known.Values : [Series.Parse(input)];
-        return await Task.WhenAll(series.Select(item => FindSeriesAsync(item, cache, lookup)));
+        IEnumerable<Target> targets = input is null ? Known.Values : [new(Series.Parse(input), null)];
+        var results = await Task.WhenAll(targets.Select(async target =>
+        {
+            var domain = await FindSeriesAsync(target.Series, cache, lookup);
+            return domain is null ? null : new SearchResult(domain, target.Category);
+        }));
+        return results.OfType<SearchResult>().ToArray();
     }
 
     private static async Task<string?> FindSeriesAsync(Series series, NumberCache cache,

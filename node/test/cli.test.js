@@ -19,7 +19,7 @@ function prefix(t) {
   return root;
 }
 
-function run(tool, root, args, hits = [], timeouts = []) {
+function run(tool, root, args, hits = [], timeouts = [], terminal = '', delay = 0) {
   const trace = join(root, 'trace.txt');
   writeFileSync(trace, '');
   const [command, ...required] = tool;
@@ -28,6 +28,9 @@ function run(tool, root, args, hits = [], timeouts = []) {
     env: {
       ...process.env, XDG_CACHE_HOME: root, DNSFIND_TEST_TRACE: trace,
       DNSFIND_TEST_HITS: hits.join(','), DNSFIND_TEST_TIMEOUTS: timeouts.join(','),
+      DNSFIND_TEST_TERMINAL: terminal, TERM: 'xterm-256color',
+      TERM_PROGRAM: terminal === 'apple' ? 'Apple_Terminal' : '',
+      DNSFIND_TEST_DELAY_MS: String(delay), NO_COLOR: '',
     },
   });
   assert.ifError(output.error);
@@ -41,7 +44,7 @@ for (const [name, tool] of implementations) {
   test(name + ' prints its version for -v and --version without querying DNS', (t) => {
     const root = prefix(t);
     for (const flag of ['-v', '--version']) {
-      const result = run(tool, root, [flag]);
+      const result = run(tool, root, [flag], [], [], 'apple');
       assert.equal(result.status, 0, result.stderr);
       assert.equal(result.stdout.trim(), manifest.version);
       assert.equal(result.stderr, '');
@@ -98,6 +101,43 @@ for (const [name, tool] of implementations) {
       assert.deepEqual(result.queries, []);
       assert.ok(result.stderr.trim());
     }
+  });
+
+  test(name + ' groups interactive results and links only the underlined URLs', (t) => {
+    const hits = ['mikispor17.com', 'dizipal1607.com', 'otobettv99.com'];
+    const result = run(tool, prefix(t), [], hits, [], 'osc8');
+    const title = (label) => '\x1b[1m' + label + '\x1b[0m';
+    const link = (domain) => {
+      const url = 'https://' + domain;
+      return '\x1b]8;;' + url + '\x1b\\\x1b[4m' + url + '\x1b[0m\x1b]8;;\x1b\\';
+    };
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, [
+      '', title('Film/Dizi'), '- ' + link(hits[1]),
+      '', title('Canlı Maç'), '- ' + link(hits[0]), '- ' + link(hits[2]), '', '',
+    ].join('\n'));
+  });
+
+  test(name + ' displays a plain URL for Apple Terminal and omits empty sections', (t) => {
+    const result = run(tool, prefix(t), [], ['dizipal1607.com'], [], 'apple');
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout, '\n\x1b[1mFilm/Dizi\x1b[0m\n- https://dizipal1607.com\n\n');
+  });
+
+  test(name + ' animates interactive searches and clears the status line on completion', (t) => {
+    const status = ['⠋', '⠙', '⠹'].map((icon) => '\r\x1b[90m' + icon + ' Aranıyor\x1b[0m').join('');
+    const clear = '\r' + ' '.repeat('⠋ Aranıyor'.length) + '\r';
+    const found = run(tool, prefix(t), [], ['dizipal1607.com'], [], 'apple', 850);
+    assert.equal(found.status, 0, found.stderr);
+    assert.ok(found.stderr.startsWith(status));
+    assert.ok(found.stderr.endsWith(clear));
+    assert.match(found.stdout, /https:\/\/dizipal1607\.com/);
+
+    const miss = run(tool, prefix(t), ['mynet.com'], [], [], 'apple', 850);
+    assert.equal(miss.status, 1);
+    assert.ok(miss.stderr.startsWith(status));
+    assert.ok(miss.stderr.includes(clear + 'DNS kaydı bulunamadı.'));
+    assert.equal(miss.stdout, '');
   });
 }
 

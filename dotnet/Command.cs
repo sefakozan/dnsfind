@@ -5,7 +5,7 @@ namespace DnsFind;
 internal static class Command
 {
     internal static async Task<int> RunAsync(string[] args, string root,
-        Func<string, CancellationToken, Task<bool>> lookup, TextWriter output, TextWriter error)
+        Func<string, CancellationToken, Task<bool>> lookup, TextWriter output, TextWriter error, TerminalMode? terminal = null)
     {
         try
         {
@@ -18,9 +18,13 @@ internal static class Command
                 return 0;
             }
 
-            var results = await Search.FindAsync(args.FirstOrDefault(), new NumberCache(root), lookup);
-            foreach (var domain in results.OfType<string>()) await output.WriteLineAsync(domain);
-            if (results.Any(domain => domain is not null)) return 0;
+            var results = await TerminalOutput.WithSearchStatusAsync(
+                () => Search.FindAsync(args.FirstOrDefault(), new NumberCache(root), lookup), error, terminal);
+            if (results.Length > 0)
+            {
+                await TerminalOutput.WriteAsync(results, output, terminal);
+                return 0;
+            }
 
             await error.WriteLineAsync("DNS kaydı bulunamadı.");
             return 1;

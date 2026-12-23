@@ -5,10 +5,11 @@ import { MAX_NUMBER, parseSeries } from './series.js';
 
 const SEARCH_COUNT = 40;
 const SEARCH_MS = 10_000;
-const known = new Map(Object.values(catalog).flat().map((domain) => {
-  const series = parseSeries(domain);
-  return [series.key, series];
-}));
+const known = new Map(Object.entries(catalog).flatMap(([category, domains]) =>
+  domains.map((domain) => {
+    const series = parseSeries(domain);
+    return [series.key, { ...series, category }];
+  })));
 
 function dnsLookup() {
   const resolver = new Resolver({ timeout: 1500, tries: 1 });
@@ -27,9 +28,9 @@ function dnsLookup() {
   };
 }
 
-export async function findCurrentSites(input, { root = cacheDirectory(), lookup } = {}) {
+export async function findResults(input, { root = cacheDirectory(), lookup } = {}) {
   const series = input === undefined ? [...known.values()] : [parseSeries(input)];
-  const results = await Promise.all(series.map(async ({ key, first, domainAt }) => {
+  const results = await Promise.all(series.map(async ({ key, first, domainAt, category }) => {
     const legacyName = known.has(key) ? key.split('.')[0] : undefined;
     let highest = await lastNumber(root, key, legacyName);
     const start = Math.max(first, highest);
@@ -47,7 +48,12 @@ export async function findCurrentSites(input, { root = cacheDirectory(), lookup 
         highest = number;
       }
     }
-    return result;
+    if (result) return { domain: result, category };
   }));
   return results.filter(Boolean);
+}
+
+export async function findCurrentSites(input, options) {
+  const results = await findResults(input, options);
+  return results.map(({ domain }) => domain);
 }

@@ -2,7 +2,7 @@
 
 **Dizipal** ve **canlı maç yayını sitelerinin** güncel adreslerini terminalden arayın. `dnsfind` komutu kayıtlı siteleri kontrol eder. Elinizde eski bir adres varsa alan adını yazarak da arayabilirsiniz.
 
-![Terminal Görünüm](https://raw.githubusercontent.com/sefakozan/dnsfind/v3.0.4/docs/cli.png)
+![Terminal Görünüm](https://raw.githubusercontent.com/sefakozan/dnsfind/v3.0.5/docs/cli.png)
 
 ## Kurulum
 

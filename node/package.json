@@ -1,7 +1,12 @@
 {
   "name": "dnsfind",
-  "version": "3.0.4",
+  "version": "3.0.5",
   "description": "Numaralı alan adı serilerini DNS üzerinden sorgular.",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sefakozan/dnsfind.git",
+    "directory": "node"
+  },
   "type": "module",
   "engines": {
     "node": ">=22"

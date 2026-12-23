@@ -7,7 +7,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>dnsfind</ToolCommandName>
     <PackageId>dnsfind</PackageId>
-    <Version>3.0.4</Version>
+    <Version>3.0.5</Version>
     <Authors>Sefa Kozan</Authors>
     <Description>Numaralı alan adı serilerini DNS üzerinden sorgular.</Description>
     <RepositoryUrl>https://github.com/sefakozan/dnsfind</RepositoryUrl>

@@ -1,0 +1,35 @@
+name: Publish dnsfind to npm
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: '10.0.x'
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+      - name: Test dnsfind
+        run: |
+          dotnet build dotnet/tests/DnsFind.Fixture.csproj -c Release
+          DNSFIND_DOTNET="$(command -v dotnet)" \
+          DNSFIND_DOTNET_FIXTURE="$PWD/dotnet/tests/bin/Release/net10.0/DnsFind.Fixture.dll" \
+            npm --prefix node test
+      - name: Ensure npm supports OIDC trusted publishing
+        run: |
+          node -e 'const [a,b,c]=process.argv[1].split(".").map(Number);process.exit(a>11||(a===11&&(b>5||(b===5&&c>=1)))?0:1)' "$(npm -v)" || npm install -g npm@latest
+      - name: Publish the npm package
+        working-directory: node
+        run: npm publish --provenance

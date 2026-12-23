@@ -20,6 +20,8 @@ Her iki paket de `dnsfind` komutunu kurar. macOS ve Windows’ta kullanmak isted
 
 ## Kullanım
 
+Kurulu sürümü görmek için `dnsfind -v` veya `dnsfind --version` çalıştırın.
+
 | Komut | İlk aramada ne yapar? |
 | --- | --- |
 | `dnsfind` | Dizipal ve canlı maç siteleri dahil tüm kayıtlı siteleri kontrol eder. |

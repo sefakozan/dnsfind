@@ -1,3 +1,5 @@
+using System.Reflection;
+
 namespace DnsFind;
 
 internal static class Command
@@ -8,6 +10,14 @@ internal static class Command
         try
         {
             if (args.Length > 1) throw new ArgumentException("Kullanım dnsfind [FQDN]");
+            if (args is ["-v"] or ["--version"])
+            {
+                var version = typeof(Command).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()!
+                    .InformationalVersion;
+                await output.WriteLineAsync(version.Split('+', 2)[0]);
+                return 0;
+            }
+
             var results = await Search.FindAsync(args.FirstOrDefault(), new NumberCache(root), lookup);
             foreach (var domain in results.OfType<string>()) await output.WriteLineAsync(domain);
             if (results.Any(domain => domain is not null)) return 0;

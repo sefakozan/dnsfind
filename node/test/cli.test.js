@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import test from 'node:test';
+import manifest from '../package.json' with { type: 'json' };
 
 const node = [process.execPath, '--import', new URL('../fixtures/dns.js', import.meta.url).href,
   fileURLToPath(new URL('../src/cli.js', import.meta.url))];
@@ -37,6 +38,17 @@ const implementations = [['Node.js', node]];
 if (dotnet) implementations.push(['.NET', dotnet]);
 
 for (const [name, tool] of implementations) {
+  test(name + ' prints its version for -v and --version without querying DNS', (t) => {
+    const root = prefix(t);
+    for (const flag of ['-v', '--version']) {
+      const result = run(tool, root, [flag]);
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trim(), manifest.version);
+      assert.equal(result.stderr, '');
+      assert.deepEqual(result.queries, []);
+    }
+  });
+
   test(name + ' starts unnumbered and numbered FQDNs in ascending order', (t) => {
     const bare = run(tool, prefix(t), ['MYNET.COM.'], ['mynet3.com']);
     assert.equal(bare.status, 0, bare.stderr);

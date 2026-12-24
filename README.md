@@ -1,8 +1,12 @@
+<p align="right">
+<a href="https://www.npmjs.com/package/dnsfind"><img src="https://nodei.co/npm/dnsfind.svg?data=d" alt="npm üzerinde dnsfind"></a>
+</p>
+
 # dnsfind | Dizipal ve Canlı Maç Siteleri İçin Adres Arama
 
 **Dizipal** ve **canlı maç yayını sitelerinin** güncel adreslerini terminalden arayın. `dnsfind` komutu kayıtlı siteleri kontrol eder. Elinizde eski bir adres varsa alan adını yazarak da arayabilirsiniz.
 
-![Terminal Görünüm](https://raw.githubusercontent.com/sefakozan/dnsfind/v3.0.5/docs/cli.png)
+![Terminal Görünüm](https://raw.githubusercontent.com/sefakozan/dnsfind/v3.0.6/docs/cli.png)
 
 ## Kurulum
 

@@ -7,7 +7,7 @@
     <PackAsTool>true</PackAsTool>
     <ToolCommandName>dnsfind</ToolCommandName>
     <PackageId>dnsfind</PackageId>
-    <Version>3.0.7</Version>
+    <Version>3.0.8</Version>
     <Authors>Sefa Kozan</Authors>
     <Description>Numaralı alan adı serilerini DNS üzerinden sorgular.</Description>
     <RepositoryUrl>https://github.com/sefakozan/dnsfind</RepositoryUrl>
@@ -17,7 +17,35 @@
   <ItemGroup>
     <Compile Remove="tests/**/*.cs" />
     <EmbeddedResource Include="../node/catalog.json" LogicalName="catalog.json" />
-    <None Include="../README.md" Pack="true" PackagePath="/" />
     <InternalsVisibleTo Include="DnsFind.Fixture" />
   </ItemGroup>
+  <UsingTask TaskName="PrepareNuGetReadmeTask"
+             TaskFactory="RoslynCodeTaskFactory"
+             AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <SourcePath ParameterType="System.String" Required="true" />
+      <DestinationPath ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var content = File.ReadAllText(SourcePath, Encoding.UTF8);
+        content = Regex.Replace(content, @"^\s*<p\b[^>]*>[\s\S]*?</p>\s*", "");
+        Directory.CreateDirectory(Path.GetDirectoryName(DestinationPath));
+        File.WriteAllText(DestinationPath, content, new UTF8Encoding(false));
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="PrepareNuGetReadme" BeforeTargets="_GetPackageFiles">
+    <PropertyGroup>
+      <NuGetReadmePath>$(MSBuildThisFileDirectory)$(BaseIntermediateOutputPath)README.md</NuGetReadmePath>
+    </PropertyGroup>
+    <PrepareNuGetReadmeTask SourcePath="$(MSBuildThisFileDirectory)../README.md"
+                            DestinationPath="$(NuGetReadmePath)" />
+    <ItemGroup>
+      <None Include="$(NuGetReadmePath)" Pack="true" PackagePath="/" />
+    </ItemGroup>
+  </Target>
 </Project>
